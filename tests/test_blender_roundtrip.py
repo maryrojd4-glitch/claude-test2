@@ -46,6 +46,14 @@ def test_blender_roundtrip(game_dir):
         print('  import:', res['replaced'][:6], 'unknown:', res['unknown_groups'])
         bgroups = model_io.read_obj_groups(os.path.join(d_b, t + '.obj'))
         print('  triangles original/blender:', {k: (len(orig[k][2]), len(bgroups[k][2]) if k in bgroups else None) for k in orig})
+        for k in orig:
+            pos, uv, faces = orig[k]
+            keyf = [tuple(sorted(pos[v] for v, _ in f)) for f in faces]
+            keyf_uv = [tuple(sorted((pos[v], uv[u]) for v, u in f)) for f in faces]
+            ordered = [tuple(pos[v] for v, _ in f) for f in faces]
+            rev = {tuple(reversed(o)) for o in ordered}
+            print('  %s: tris %d, unique by position %d, unique with uv %d, reversed twins %d' % (
+                k, len(faces), len(set(keyf)), len(set(keyf_uv)), sum(1 for o in ordered if o in rev)))
         again = os.path.join(WORK, 'c', t + '.obj')
         model_io.export_obj(work_figs, t, again)
         new = model_io.read_obj_groups(again)
