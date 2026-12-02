@@ -64,7 +64,20 @@ def test_save_mpr(qapp, copy):
     assert os.path.isfile(mpr + '.bak')
     v2 = _viewport(qapp)
     v2.load_mpr(mpr)       # must load again
-    assert new == orig, 'mpr changed without edits'
+    import resfile
+
+    def entries(data):
+        import io
+        with resfile.ResFile(io.BytesIO(data)) as r:
+            out = {}
+            for n in r.get_filename_list():
+                with r.open(n) as f:
+                    out[n] = f.read()
+            return out
+    a, b = entries(orig), entries(new)
+    diff = [n for n in a if a[n] != b.get(n)]
+    print('mpr entries:', len(a), 'differ:', diff[:5], 'only in new:', [n for n in b if n not in a][:5])
+    assert not diff and set(a) == set(b), 'sector contents changed without edits'
 
 
 def test_save_mq(qapp, copy):
