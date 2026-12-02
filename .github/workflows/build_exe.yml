@@ -25,13 +25,19 @@ jobs:
             --collect-submodules OpenGL --hidden-import OpenGL.platform.win32 \
             app/main.py
           ls dist/ModMaker | head -20
-      - name: Self test of the built program
+      - name: Self test (console build of the same program shows errors in the log)
         shell: bash
         env:
           MODMAKER_SELFTEST: '1'
+          QT_QPA_PLATFORM: offscreen
         run: |
-          ./dist/ModMaker/ModMaker.exe
-          echo "exit code: $?"
+          pyinstaller --noconfirm --console --name ModMakerDebug --paths app \
+            --add-data "app/dbformat;dbformat" \
+            --collect-submodules OpenGL --hidden-import OpenGL.platform.win32 \
+            --distpath dbg app/main.py > /dev/null 2>&1
+          timeout 90 ./dbg/ModMakerDebug/ModMakerDebug.exe 2>&1 | tee selftest.txt
+          echo "exit code: ${PIPESTATUS[0]}"
+          grep -q "SELFTEST OK" selftest.txt
       - name: Pack
         shell: pwsh
         run: |
