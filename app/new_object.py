@@ -163,6 +163,8 @@ def place_in_mob(mob_path, template, texture, x, y, z=0.0, yaw_deg=0.0, base_tem
     mob_parser.set_field(new, 'ID_OBJNAME', name or ('%s-%d' % (template, new_id)))
     mob_parser.set_field(new, 'ID_OBJTEMPLATE', template)
     mob_parser.set_field(new, 'ID_OBJPRIMTXTR', texture)
+    if mob_parser.find_first(new.children, 'ID_OBJSECTXTR') is not None:
+        mob_parser.set_field(new, 'ID_OBJSECTXTR', texture)
     mob_parser.set_field(new, 'ID_OBJPOSITION', (float(x), float(y), float(z)))
     half = math.radians(yaw_deg) / 2.0
     mob_parser.set_field(new, 'ID_OBJROTATION', (math.cos(half), 0.0, 0.0, math.sin(half)))

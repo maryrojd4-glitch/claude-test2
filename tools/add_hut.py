@@ -7,7 +7,7 @@ import new_object as N
 import mmp_writer
 
 game, out, hut = sys.argv[1:4]
-X, Y, YAW = (float(sys.argv[i]) if len(sys.argv) > i else d for i, d in ((4, 66.0), (5, 128.0), (6, 0.0)))
+X, Y, YAW = (float(sys.argv[i]) if len(sys.argv) > i else d for i, d in ((4, 70.0), (5, 140.0), (6, 0.0)))
 HEIGHT = float(os.environ.get('HUT_HEIGHT', '6.5'))
 obj = os.path.join(hut, 'Hunters_hut_all.obj')
 mtl = os.path.join(hut, 'Hunters_hut_all.mtl')

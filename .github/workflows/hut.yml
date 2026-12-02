@@ -42,7 +42,7 @@ jobs:
             Maps/zone1.mob
             Res/figures.res   (добавлены hunthut.mod, hunthut.bon)
             Res/textures.res  (добавлена hunthut.mmp)
-          Дом стоит в (66, 128). Цвета плоские (в .mtl не было текстур), дверь пока статичная.
+          Дом стоит в (70, 140). Цвета плоские (в .mtl не было текстур), дверь пока статичная.
           TXT
           rm -f hut_out/*/*.bak
           cd hut_out && zip -qr ../hunterhouse_mod.zip Maps Res README.txt && cd ..
