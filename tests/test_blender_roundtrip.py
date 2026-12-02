@@ -44,6 +44,8 @@ def test_blender_roundtrip(game_dir):
             problems.append('%s: parts %d vs blender objects %d (uv %d)' % (t, len(orig), info['objects'], info['with_uv']))
         res = model_io.import_obj(os.path.join(d_b, t + '.obj'), work_figs, t, out_path=work_figs)
         print('  import:', res['replaced'][:6], 'unknown:', res['unknown_groups'])
+        bgroups = model_io.read_obj_groups(os.path.join(d_b, t + '.obj'))
+        print('  triangles original/blender:', {k: (len(orig[k][2]), len(bgroups[k][2]) if k in bgroups else None) for k in orig})
         again = os.path.join(WORK, 'c', t + '.obj')
         model_io.export_obj(work_figs, t, again)
         new = model_io.read_obj_groups(again)
