@@ -11,7 +11,7 @@ from OpenGL import GL as gl
 from OpenGL import GLU as glu
 from PySide6.QtCore import Qt, QPoint, QTimer, Signal
 from PySide6.QtGui import QSurfaceFormat
-from PySide6.QtWidgets import QOpenGLWidget
+from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 from pathlib import Path
 

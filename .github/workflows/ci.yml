@@ -10,6 +10,7 @@ jobs:
     env:
       QT_QPA_PLATFORM: offscreen
       GAME_DIR: ${{ github.workspace }}/game_data
+      SHOT_DIR: ${{ github.workspace }}/shots
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -32,9 +33,12 @@ jobs:
           echo "== counts =="; for e in mob mpr mq res reg mmp mod fig; do echo "$e: $(find game_data -iname "*.$e" | wc -l)"; done
           du -sh game_data
       - name: Tests
+        shell: bash
         run: python -m pytest tests -v -s 2>&1 | tee test_log.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: test-log
-          path: test_log.txt
+          path: |
+            test_log.txt
+            shots
