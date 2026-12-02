@@ -49,7 +49,9 @@ def test_flower_in_zone1(qapp, built):
     assert len(objs) == 1, 'flower not in the object list'
     flower = objs[0]
     print('flower:', flower.template, flower.x, flower.y, flower.z, flower.primary_texture)
-    inst = [f for f in v.figures if 'flor001' in str(getattr(f, 'name', '')).lower()]
+    inst = list(v.obj_instances.get(id(flower), []) or v.obj_instances.get(flower, []) or
+                [f for f in v.figures if getattr(f, 'scene_obj', None) is flower])
+    print('obj_instances keys sample:', [type(k).__name__ for k in list(v.obj_instances)[:2]])
     print('figure instances for the flower:', len(inst), [(i.x, i.y, i.z) for i in inst[:2]])
     assert inst, 'no 3D instance was created for the flower (model not resolved)'
     i = inst[0]
