@@ -13,6 +13,11 @@ def _close(a, b, tol=1e-3):
     return abs(a[0]-b[0]) < tol and abs(a[1]-b[1]) < tol and abs(a[2]-b[2]) < tol
 
 
+def _uniq_tris(g):
+    pos, uv, faces = g
+    return len({tuple(sorted((pos[v], uv[u]) for v, u in f)) for f in faces})
+
+
 def _pos_set(g):
     return {tuple(round(c, 3) for c in p) for p in g[0]}
 
@@ -63,8 +68,9 @@ def test_blender_roundtrip(game_dir):
             o = low_orig.get(k.lower())
             if o is None:
                 problems.append('%s: part %s appeared' % (t, k)); continue
-            if len(g[2]) != len(o[2]):
-                problems.append('%s/%s: triangles %d -> %d' % (t, k, len(o[2]), len(g[2])))
+            # the game's crowns contain every triangle twice (identical); Blender merges such duplicates
+            if _uniq_tris(g) != _uniq_tris(o):
+                problems.append('%s/%s: unique triangles %d -> %d' % (t, k, _uniq_tris(o), _uniq_tris(g)))
             dz = 0.1 if k.lower() == moved else 0.0
             shifted = {(round(p[0], 3), round(p[1], 3), round(p[2] + dz, 3)) for p in o[0]}
             newset = _pos_set(g)
