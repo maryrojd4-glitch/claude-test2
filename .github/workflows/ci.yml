@@ -1,0 +1,40 @@
+name: ci
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+      GAME_DIR: ${{ github.workspace }}/game_data
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: System libraries for Qt/OpenGL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libglx-mesa0 libgl1-mesa-dri libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0 libxcb-cursor0
+      - name: Python packages
+        run: pip install PySide6 PyOpenGL Pillow numpy pytest
+      - name: Download game files (private release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p game_data
+          gh release download PZ-1 -p '*.zip' -D /tmp/rel
+          for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d game_data; done
+          echo "== top level =="; ls game_data | head -50
+          echo "== counts =="; for e in mob mpr mq res reg mmp mod fig; do echo "$e: $(find game_data -iname "*.$e" | wc -l)"; done
+          du -sh game_data
+      - name: Tests
+        run: python -m pytest tests -v -s 2>&1 | tee test_log.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-log
+          path: test_log.txt

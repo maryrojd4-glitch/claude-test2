@@ -1,0 +1,439 @@
+"""
+Evil Islands Mod Maker — desktop app, steps 1-6 of the plan:
+real-window application with a true 3D viewport showing real .mpr terrain
+with real ground textures, orbit/pan/zoom camera, a top-view toggle for
+precise placement, a whole zone's real objects (trees, buildings, etc.
+from .mob) placed as real 3D models with their real in-game textures,
+and now units/NPCs/monsters too -- assembled from their real multi-part
+skeletal models (body, head, limbs, ...) in a static bind pose.
+
+Run on Windows (or Linux/Mac) with:
+    pip install -r requirements.txt
+    python main.py
+
+Next steps (not in this build yet): lights/triggers/sounds (still
+skipped), unit animation, .mq quest
+editing, writing changes back into the game database.
+"""
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QApplication, QFileDialog, QInputDialog, QLabel, QMainWindow, QMessageBox, QStatusBar,
+    QToolBar,
+)
+from PySide6.QtGui import QAction
+
+import db_store
+import safesave
+from db_editor import DbEditorDialog
+from mq_editor import MqEditorDialog
+from check_dialog import CheckDialog
+from load_dialog import LoadDialog
+from model_dialog import ModelDialog
+import validator
+from viewport import Viewport
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle('Evil Islands Mod Maker — модели .obj (шаг 24)')
+        self.resize(1280, 800)
+
+        self.viewport = Viewport(self)
+        self.setCentralWidget(self.viewport)
+        self.viewport.statusChanged.connect(self._on_status)
+
+        self._build_toolbar()
+        self.setStatusBar(QStatusBar(self))
+        self.statusBar().showMessage(
+            'ЛКМ-клик — выбрать объект; ЛКМ-тяга — вращать камеру, ПКМ/СКМ — панорамировать, колесо — зум, T — вид сверху. '
+            'Модель загружается в точку, куда сейчас смотрит камера.'
+        )
+
+    def _build_toolbar(self):
+        bar = QToolBar('Главная', self)
+        bar.setMovable(False)
+        self.addToolBar(bar)
+
+        open_action = QAction('Открыть карту (.mpr)...', self)
+        open_action.triggered.connect(self._open_mpr)
+        bar.addAction(open_action)
+
+        open_mob_action = QAction('Открыть объекты зоны (.mob)...', self)
+        open_mob_action.triggered.connect(self._open_mob)
+        bar.addAction(open_mob_action)
+
+        top_view_action = QAction('Вид сверху (T)', self)
+        top_view_action.setCheckable(True)
+        top_view_action.triggered.connect(lambda: self.viewport.toggle_top_view())
+        bar.addAction(top_view_action)
+
+        open_fig_action = QAction('Открыть одну 3D-модель (.fig)...', self)
+        open_fig_action.triggered.connect(self._open_fig)
+        bar.addAction(open_fig_action)
+
+        bar.addSeparator()
+        for text, slot in (
+            ('Дублировать (Ctrl+D)', lambda: self.viewport.duplicate_selected()),
+            ('Удалить (Del)', lambda: self.viewport.delete_selected()),
+            ('Переместить сюда (M)', lambda: self.viewport.move_selected_to_target()),
+        ):
+            act = QAction(text, self)
+            act.triggered.connect(slot)
+            bar.addAction(act)
+        markers_action = QAction('Свет/звуки/частицы', self)
+        markers_action.setCheckable(True)
+        markers_action.setChecked(True)
+        markers_action.toggled.connect(lambda on: self.viewport.set_markers_visible(on))
+        bar.addAction(markers_action)
+        behavior_action = QAction('Поведение существа...', self)
+        behavior_action.triggered.connect(lambda: self.viewport.edit_behavior(self))
+        bar.addAction(behavior_action)
+        load_action = QAction('Нагрузка зоны...', self)
+        load_action.triggered.connect(lambda: LoadDialog(self.viewport, self).exec())
+        model_action = QAction('Модели .obj (Blender)...', self)
+        model_action.triggered.connect(lambda: ModelDialog(self.viewport, self).exec())
+        anim_action = QAction('Анимация (просмотр)...', self)
+        anim_action.triggered.connect(lambda: self.viewport.show_animation_dialog(self))
+        bar.addAction(anim_action)
+        bar.addAction(load_action)
+        bar.addAction(model_action)
+        props_action = QAction('Свойства объекта...', self)
+        props_action.triggered.connect(lambda: self.viewport.edit_properties(self))
+        bar.addAction(props_action)
+        params_action = QAction('Параметры выбранного...', self)
+        params_action.triggered.connect(self._edit_marker_params)
+        bar.addAction(params_action)
+        create_action = QAction('Создать объект...', self)
+        create_action.triggered.connect(self._create_object)
+        bar.addAction(create_action)
+        for mode, label in (('raise', 'Кисть: поднять'), ('lower', 'Кисть: опустить'),
+                            ('smooth', 'Кисть: сгладить'), ('flatten', 'Кисть: выровнять')):
+            a = QAction(label, self)
+            a.triggered.connect(lambda _=False, md=mode: self.viewport.set_terrain_mode(md))
+            bar.addAction(a)
+        save_mpr_action = QAction('Сохранить рельеф (.mpr)', self)
+        save_mpr_action.triggered.connect(self._save_mpr)
+        bar.addAction(save_mpr_action)
+        new_zone_action = QAction('Новая зона...', self)
+        new_zone_action.triggered.connect(self._new_zone)
+        bar.addAction(new_zone_action)
+        bar.addSeparator()
+        save_action = QAction('Сохранить .mob (Ctrl+S)', self)
+        save_action.triggered.connect(self._save_mob)
+        bar.addAction(save_action)
+        save_as_action = QAction('Сохранить .mob как...', self)
+        save_as_action.triggered.connect(self._save_mob_as)
+        bar.addAction(save_as_action)
+        bar.addSeparator()
+        db_action = QAction('База данных (database.res)...', self)
+        db_action.triggered.connect(self._open_db)
+        bar.addAction(db_action)
+        mq_action = QAction('Квест / брифинг (.mq)...', self)
+        mq_action.triggered.connect(self._open_mq)
+        bar.addAction(mq_action)
+        check_action = QAction('Проверить мод', self)
+        check_action.triggered.connect(self._check_mod)
+        bar.addAction(check_action)
+        bar.addSeparator()
+
+        clear_fig_action = QAction('Убрать модели', self)
+        clear_fig_action.triggered.connect(lambda: self.viewport.clear_figures())
+        bar.addAction(clear_fig_action)
+
+    def _open_mpr(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, 'Открыть рельеф', '', 'Evil Islands landscape (*.mpr)'
+        )
+        if not path:
+            return
+        if self.viewport.mob_is_dirty() and not self._confirm_discard_mob():
+            return
+        if self.viewport.mpr_is_dirty() and not self._confirm_discard_mpr():
+            return
+        try:
+            src = self._recovery_source(path)
+            self.viewport.load_mpr(path, source_path=src)
+            if src != path:
+                self.statusBar().showMessage('Рельеф восстановлен из автосохранения. Сохрани рельеф кнопкой.', 10000)
+        except Exception as ex:
+            self.statusBar().showMessage('Ошибка загрузки: %s' % ex, 8000)
+            return
+
+        # Same zone usually has a matching .mob next to it (same base
+        # name) -- load its objects automatically so opening a map is
+        # one click, not two.
+        mob_path = Path(path).with_suffix('.mob')
+        if mob_path.is_file():
+            try:
+                self._load_mob(str(mob_path))
+            except Exception as ex:
+                self.statusBar().showMessage('Рельеф загружен, но объекты зоны — ошибка: %s' % ex, 8000)
+
+    def _open_mob(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, 'Открыть объекты зоны', '', 'Evil Islands zone objects (*.mob)'
+        )
+        if path:
+            try:
+                self._load_mob(path)
+            except Exception as ex:
+                self.statusBar().showMessage('Ошибка загрузки объектов: %s' % ex, 8000)
+
+    @staticmethod
+    def _recovery_source(path):
+        """If an autosave exists for `path`, asks whether to restore it.
+        Returns the file to read from (autosave or the original)."""
+        if not safesave.has_autosave(path):
+            return path
+        auto = safesave.autosave_path(path)
+        import datetime
+        when = datetime.datetime.fromtimestamp(Path(auto).stat().st_mtime).strftime('%d.%m.%Y %H:%M:%S')
+        ans = QMessageBox.question(
+            None, 'Найдено автосохранение',
+            'Для %s есть автосохранение от %s (программа, видимо, закрылась неожиданно).\n\n'
+            'Восстановить несохранённую работу?' % (Path(path).name, when))
+        return auto if ans == QMessageBox.Yes else path
+
+    def _load_mob(self, path):
+        if self.viewport.mob_is_dirty() and not self._confirm_discard_mob():
+            return
+        src = self._recovery_source(path)
+        self.viewport.load_mob_objects(src, limit=1500, real_path=path)
+        if src != path:
+            self.statusBar().showMessage('Восстановлено из автосохранения. Нажми Ctrl+S, чтобы сохранить по-настоящему.', 10000)
+
+    def _confirm_discard_mob(self):
+        box = QMessageBox.question(
+            self, 'Не сохранено', 'В загруженной зоне есть несохранённые изменения. Сохранить?',
+            QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
+        if box == QMessageBox.Cancel:
+            return False
+        if box == QMessageBox.Save:
+            try:
+                self.viewport.save_mob()
+            except Exception as ex:
+                self.statusBar().showMessage('Ошибка сохранения: %s' % ex, 8000)
+                return False
+        return True
+
+    def _confirm_discard_mpr(self):
+        box = QMessageBox.question(
+            self, 'Не сохранено', 'В рельефе есть несохранённые изменения. Сохранить?',
+            QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
+        if box == QMessageBox.Cancel:
+            return False
+        if box == QMessageBox.Save:
+            try:
+                self.viewport.save_mpr()
+            except Exception as ex:
+                self.statusBar().showMessage('Ошибка сохранения рельефа: %s' % ex, 8000)
+                return False
+        return True
+
+    def _save_mpr(self):
+        try:
+            self.viewport.save_mpr()
+        except Exception as ex:
+            self.statusBar().showMessage('Ошибка сохранения рельефа: %s' % ex, 8000)
+
+    def _new_zone(self):
+        if self.viewport.mob_is_dirty() and not self._confirm_discard_mob():
+            return
+        if self.viewport.mpr_is_dirty() and not self._confirm_discard_mpr():
+            return
+        start = ''
+        if self.viewport.terrain is not None and self.viewport.mpr_path:
+            start = str(Path(self.viewport.mpr_path).parent)
+        maps_dir = QFileDialog.getExistingDirectory(self, 'Папка Maps игры (куда положить новую зону)', start)
+        if not maps_dir:
+            return
+        from new_zone_dialog import NewZoneDialog
+        dlg = NewZoneDialog(maps_dir, self)
+        if dlg.exec() != NewZoneDialog.Accepted:
+            return
+        try:
+            written = dlg.create()
+        except Exception as ex:
+            QMessageBox.warning(self, 'Зона не создана', str(ex))
+            return
+        new_mpr = next(p for p in written if p.endswith('.mpr'))
+        self.viewport.load_mpr(new_mpr)
+        mob = new_mpr[:-4] + '.mob'
+        try:
+            self._load_mob(mob)
+        except Exception as ex:
+            self.statusBar().showMessage('Зона создана, но .mob не открылся: %s' % ex, 8000)
+        self.statusBar().showMessage('Создана зона: %s' % ', '.join(Path(p).name for p in written), 12000)
+
+    def closeEvent(self, e):
+        if self.viewport.mob_is_dirty() and not self._confirm_discard_mob():
+            e.ignore()
+            return
+        if self.viewport.mpr_is_dirty() and not self._confirm_discard_mpr():
+            e.ignore()
+            return
+        super().closeEvent(e)
+
+    def _check_mod(self):
+        doc = self.viewport.mob_doc
+        if doc is None:
+            self.statusBar().showMessage('Сначала открой карту или объекты зоны (.mob)', 6000)
+            return
+        maps_dir = Path(doc.path).parent
+        res_dir = maps_dir.parent / 'Res'
+        res = str(res_dir) if res_dir.is_dir() else None
+        issues, notes = [], []
+        names = set()
+        if res:
+            for fn in ('database.res', 'databaselmp.res'):
+                p = res_dir / fn
+                if p.is_file():
+                    try:
+                        names |= validator.unit_names_from_db(db_store.DbArchive(str(p)))
+                    except Exception as ex:
+                        notes.append('%s не прочитана: %s' % (fn, ex))
+        else:
+            notes.append('Папка Res не найдена рядом с Maps — проверки моделей, текстур и юнитов пропущены.')
+        issues += validator.validate_mob_doc(doc, res, names or None)
+        for mq in sorted(maps_dir.glob('*.mq')):
+            issues += validator.validate_mq_file(str(mq))
+        header = 'Проверено: текущая зона (с несохранёнными правками) и все .mq в папке карты.'
+        if notes:
+            header += '\n' + ' '.join(notes)
+        CheckDialog(issues, self, header).exec()
+
+    def _open_mq(self):
+        start = ''
+        if self.viewport.mob_doc is not None:
+            start = str(Path(self.viewport.mob_doc.path).parent)
+        path, _ = QFileDialog.getOpenFileName(
+            self, 'Открыть квест / брифинг', start, 'Quest script (*.mq)'
+        )
+        if not path:
+            return
+        try:
+            src = self._recovery_source(path)
+            self._mq_dialog = MqEditorDialog(path, self, source_path=src)
+        except Exception as ex:
+            self.statusBar().showMessage('Ошибка открытия квеста: %s' % ex, 8000)
+            return
+        self._mq_dialog.show()
+
+    def _open_db(self):
+        start = ''
+        if self.viewport.mob_doc is not None:
+            cand = Path(self.viewport.mob_doc.path).parent.parent / 'Res' / 'database.res'
+            if cand.is_file():
+                start = str(cand)
+        path, _ = QFileDialog.getOpenFileName(
+            self, 'Открыть базу данных игры', start, 'Evil Islands database (database*.res);;Res (*.res)'
+        )
+        if not path:
+            return
+        try:
+            src = self._recovery_source(path)
+            self._db_dialog = DbEditorDialog(path, self, source_path=src)
+        except Exception as ex:
+            self.statusBar().showMessage('Ошибка открытия базы: %s' % ex, 8000)
+            return
+        self._db_dialog.show()
+
+    def _edit_marker_params(self):
+        info = self.viewport.selected_marker_info()
+        if info is None:
+            self.statusBar().showMessage('Выбери кликом источник света, звук или частицы', 6000)
+            return
+        kind, text = info
+        prompts = {
+            'light': 'Свет: R G B (каждое 0..1) и радиус (минус = тьма):',
+            'sound': 'Звук: внутренний и внешний радиус:',
+            'particle': 'Частицы: масштаб:',
+        }
+        new, ok = QInputDialog.getText(self, 'Параметры', prompts[kind], text=text)
+        if not ok or new.strip() == text.strip():
+            return
+        try:
+            self.viewport.apply_marker_params(new)
+        except ValueError as ex:
+            self.statusBar().showMessage('Не принято: %s' % ex, 8000)
+
+    def _sound_names(self):
+        mob = self.viewport.mob_doc
+        if mob is None:
+            return []
+        p = Path(mob.path).resolve().parent.parent / 'Res' / 'sfx.res'
+        if not p.is_file():
+            return []
+        try:
+            from resfile import ResFile
+            return list(ResFile(str(p)).get_filename_list())
+        except Exception:
+            return []
+
+    def _create_object(self):
+        if self.viewport.mob_doc is None:
+            self.statusBar().showMessage('Сначала открой .mob зоны', 5000)
+            return
+        from create_dialog import CreateDialog
+        dlg = CreateDialog(self, self._sound_names())
+        if dlg.exec() != CreateDialog.Accepted:
+            return
+        try:
+            kind, opts = dlg.result_spec()
+            self.viewport.create_object(kind, opts)
+        except Exception as ex:
+            self.statusBar().showMessage('Не создано: %s' % ex, 8000)
+
+    def _save_mob(self):
+        try:
+            self.viewport.save_mob()
+        except Exception as ex:
+            self.statusBar().showMessage('Ошибка сохранения: %s' % ex, 8000)
+
+    def _save_mob_as(self):
+        if self.viewport.mob_doc is None:
+            self.statusBar().showMessage('Нет загруженного .mob', 5000)
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, 'Сохранить объекты зоны', self.viewport.mob_doc.path,
+            'Evil Islands zone objects (*.mob)'
+        )
+        if path:
+            try:
+                self.viewport.save_mob(path)
+            except Exception as ex:
+                self.statusBar().showMessage('Ошибка сохранения: %s' % ex, 8000)
+
+    def _open_fig(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, 'Открыть 3D-модель', '', 'Evil Islands model (*.fig)'
+        )
+        if path:
+            try:
+                self.viewport.load_fig(path)
+            except Exception as ex:
+                self.statusBar().showMessage('Ошибка загрузки модели: %s' % ex, 8000)
+
+    def _on_status(self, text):
+        self.statusBar().showMessage(text, 6000)
+
+
+def main():
+    app = QApplication(sys.argv)
+    win = MainWindow()
+    win.show()
+
+    # Optional: load a map straight from the command line, e.g.
+    #   python main.py "C:\...\Maps\zonemainmenunew.mpr"
+    if len(sys.argv) > 1:
+        win.viewport.load_mpr(sys.argv[1])
+
+    sys.exit(app.exec())
+
+
+if __name__ == '__main__':
+    main()
