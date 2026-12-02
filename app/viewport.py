@@ -1372,7 +1372,13 @@ class Viewport(QOpenGLWidget):
         z = (h + 1.0) if kind in ('light', 'sound', 'particle') else 0.0
         new_obj = mob_factory.create(self.mob_doc, kind, (x, y, z), **opts)
         self._edited()
-        ok = self._instantiate_object(new_obj, self._figures_res_path)
+        res = None
+        try:
+            res = ResFile(str(self._figures_res_path)) if self._figures_res_path else None
+            ok = self._instantiate_object(new_obj, res)
+        finally:
+            if res is not None:
+                res.close()
         self._set_selection(new_obj)
         self.statusChanged.emit('Создано: %s «%s»%s' % (new_obj.kind, new_obj.name,
                                 '' if ok else ' (в данных есть, но модель не отрисована)'))
