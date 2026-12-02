@@ -1,0 +1,41 @@
+name: flower-release
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install Pillow numpy PySide6
+      - name: Game files from the private release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p game_data /tmp/rel
+          gh release download PZ-1 -p '*.zip' -D /tmp/rel
+          for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d game_data; done
+      - name: Build the flower into a copy
+        run: |
+          python tools/add_flower.py game_data flower_out assets/Flowers001
+          cat > flower_out/README.txt <<'TXT'
+          Цветок рядом с развалинами на первой карте (zone1).
+          Три изменённых файла. Скопируй их в КОПИЮ игры с заменой, сохранив структуру:
+            Maps/zone1.mob
+            Res/figures.res   (добавлены flor001.mod, flor001.bon)
+            Res/textures.res  (добавлена flor001.mmp)
+          Оригиналы перед заменой сохрани. Объект стоит в (57.0, 135.0), id 2009.
+          TXT
+          rm -f flower_out/*/*.bak
+          cd flower_out && zip -qr ../flower_mod.zip Maps Res README.txt && cd ..
+          ls -la flower_mod.zip
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete flower-mod -y --cleanup-tag 2>/dev/null || true
+          gh release create flower-mod flower_mod.zip --title "Цветок на zone1 (изменённые файлы)" --notes "Три файла игры с добавленным цветком. Инструкция в README внутри архива."
