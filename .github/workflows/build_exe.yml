@@ -1,0 +1,48 @@
+name: build-exe
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag for the build'
+        default: 'build-latest'
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install
+        run: pip install PySide6 PyOpenGL Pillow pyinstaller
+      - name: Build
+        shell: bash
+        run: |
+          pyinstaller --noconfirm --windowed --name ModMaker --paths app \
+            --add-data "app/dbformat;dbformat" \
+            --collect-submodules OpenGL --hidden-import OpenGL.platform.win32 \
+            app/main.py
+          ls dist/ModMaker | head -20
+      - name: Self test of the built program
+        shell: bash
+        env:
+          MODMAKER_SELFTEST: '1'
+        run: |
+          ./dist/ModMaker/ModMaker.exe
+          echo "exit code: $?"
+      - name: Pack
+        shell: pwsh
+        run: |
+          Copy-Item app/README.txt dist/ModMaker/README.txt -ErrorAction SilentlyContinue
+          Compress-Archive -Path dist/ModMaker -DestinationPath ModMaker-windows.zip
+          (Get-Item ModMaker-windows.zip).Length
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event.inputs.tag }}"
+          gh release delete "$TAG" -y --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" ModMaker-windows.zip --title "ModMaker (Windows) $TAG" --notes "Сборка мод-мейкера для Windows. Распакуй архив целиком и запусти ModMaker.exe. Коммит ${{ github.sha }}."

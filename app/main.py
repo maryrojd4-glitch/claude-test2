@@ -15,6 +15,7 @@ Next steps (not in this build yet): lights/triggers/sounds (still
 skipped), unit animation, .mq quest
 editing, writing changes back into the game database.
 """
+import os
 import sys
 from pathlib import Path
 
@@ -429,6 +430,15 @@ def main():
 
     # Optional: load a map straight from the command line, e.g.
     #   python main.py "C:\...\Maps\zonemainmenunew.mpr"
+    if os.environ.get('MODMAKER_SELFTEST'):
+        # used by the build check: window opens, bundled data files are present, then quit
+        import eidb_schema
+        eidb_schema.Schema()
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(1500, app.quit)
+        code = app.exec()
+        print('SELFTEST OK')
+        sys.exit(code)
     if len(sys.argv) > 1:
         win.viewport.load_mpr(sys.argv[1])
 
