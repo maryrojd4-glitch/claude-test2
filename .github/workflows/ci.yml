@@ -19,7 +19,7 @@ jobs:
       - name: System libraries for Qt/OpenGL
         run: |
           sudo apt-get update
-          sudo apt-get install -y libegl1 libgl1 libglx-mesa0 libgl1-mesa-dri libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0 libxcb-cursor0
+          sudo apt-get install -y libegl1 libgl1 libglx-mesa0 libgl1-mesa-dri libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0 libxcb-cursor0 xvfb libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0 libxcb-xfixes0
       - name: Python packages
         run: pip install PySide6 PyOpenGL Pillow numpy pytest
       - name: Download game files (private release)
@@ -34,20 +34,31 @@ jobs:
           du -sh game_data
       - name: Tests
         shell: bash
-        run: python -m pytest tests -v -s 2>&1 | tee test_log.txt
+        run: |
+          set -o pipefail
+          python -m pytest tests -v -s --ignore=tests/test_zone_gui.py 2>&1 | tee test_log.txt
+      - name: GUI tests on a real zone (xvfb + software OpenGL)
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: xcb
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -o pipefail
+          xvfb-run -a -s "-screen 0 1280x800x24" python -m pytest tests/test_zone_gui.py -v -s 2>&1 | tee test_log_gui.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: test-log
           path: |
             test_log.txt
+            test_log_gui.txt
             shots
       - name: Publish results to branch ci-results
         if: always()
         shell: bash
         run: |
           mkdir -p /tmp/res && cp -r shots /tmp/res/ 2>/dev/null || true
-          cp test_log.txt /tmp/res/ 2>/dev/null || true
+          cp test_log*.txt /tmp/res/ 2>/dev/null || true
           cd /tmp/res
           git init -q -b ci-results
           git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
