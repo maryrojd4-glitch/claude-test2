@@ -33,6 +33,7 @@ from mq_editor import MqEditorDialog
 from check_dialog import CheckDialog
 from load_dialog import LoadDialog
 from model_dialog import ModelDialog
+from new_object_dialog import NewObjectDialog
 import validator
 from viewport import Viewport
 
@@ -40,7 +41,7 @@ from viewport import Viewport
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle('Evil Islands Mod Maker — модели .obj (шаг 24)')
+        self.setWindowTitle('Evil Islands Mod Maker — новый объект из .obj (шаг 27)')
         self.resize(1280, 800)
 
         self.viewport = Viewport(self)
@@ -102,6 +103,9 @@ class MainWindow(QMainWindow):
         bar.addAction(anim_action)
         bar.addAction(load_action)
         bar.addAction(model_action)
+        newobj_action = QAction('Новый объект из .obj...', self)
+        newobj_action.triggered.connect(lambda: NewObjectDialog(self.viewport, self).exec())
+        bar.addAction(newobj_action)
         props_action = QAction('Свойства объекта...', self)
         props_action.triggered.connect(lambda: self.viewport.edit_properties(self))
         bar.addAction(props_action)

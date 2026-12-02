@@ -1339,6 +1339,23 @@ class Viewport(QOpenGLWidget):
             self.statusChanged.emit('Дублировано в данных, но не удалось отрисовать (обратись к модели заново)')
         self.update()
 
+    def close_object_textures(self):
+        """Releases the open textures.res handle (needed before the file is rewritten on Windows)."""
+        if self.obj_textures is not None:
+            self.obj_textures.close()
+
+    def reopen_object_textures(self):
+        """Re-reads textures.res after it was changed and re-points every placed model at the new library."""
+        path = getattr(self, '_obj_tex_path', None)
+        if path is None:
+            return
+        self._release_gl_lists()
+        self.obj_textures = ObjectTextureLibrary(path)
+        for f in self.figures:
+            f.texture_library = self.obj_textures
+        self._mesh_cache = {}
+        self.update()
+
     def create_object(self, kind, opts):
         """Creates a brand-new object of `kind` at the point the camera looks
         at (see mob_factory.create for opts), selects and draws it."""
