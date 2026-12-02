@@ -273,3 +273,117 @@ def register_in_catalog(template, texture, parent='Bush00', objtype=53):
     import mob_catalog
     mob_catalog.OBJECTS[template] = {'bodyparts': '00000000', 'kind': 'object', 'objtype': objtype,
                                      'parent': parent, 'prim': texture, 'sec': 'default0', 'uses': 0}
+
+
+# ------------------------------------------------------------------ multi-part building from one big .obj
+def _srgb(c):
+    c = max(0.0, min(1.0, c))
+    return 12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055
+
+
+def read_mtl_colors(mtl_path):
+    """{material: (r, g, b) 0..255 sRGB} from the Kd values (Blender writes them linear)."""
+    out, cur = {}, None
+    for line in open(mtl_path, encoding='utf-8', errors='replace'):
+        p = line.split()
+        if not p:
+            continue
+        if p[0] == 'newmtl':
+            cur = line.split(None, 1)[1].strip()
+            out[cur] = (200, 200, 200)
+        elif p[0] == 'Kd' and cur:
+            out[cur] = tuple(int(round(_srgb(float(x)) * 255)) for x in p[1:4])
+    return out
+
+
+def palette_texture(colors, cols=8, tile=(32, 16)):
+    """One flat colour tile per material -> (PIL image, {material: (u, v_from_top)} tile centres)."""
+    from PIL import Image
+    names = sorted(colors)
+    rows = max(1, -(-len(names) // cols))
+    w, h = cols * tile[0], rows * tile[1]
+    h = 1 << (h - 1).bit_length()
+    h = max(h, 4)
+    img = Image.new('RGBA', (w, h), (128, 128, 128, 255))
+    centres = {}
+    for i, n in enumerate(names):
+        c, r = i % cols, i // cols
+        img.paste(colors[n] + (255,), (c * tile[0], r * tile[1], (c + 1) * tile[0], (r + 1) * tile[1]))
+        centres[n] = ((c + 0.5) * tile[0] / w, (r + 0.5) * tile[1] / h)
+    return img, centres
+
+
+def read_obj_parts(path, groups, material_uv):
+    """Streams a big .obj and returns {object_name: (positions, uvs, tris)} only for the objects in `groups`
+    (set of names). Every face gets the UV of its material tile (flat colour). Positions are local per object."""
+    pos = []
+    cur = None
+    mat = None
+    parts = {}
+    for line in open(path, encoding='utf-8', errors='replace'):
+        c = line[:2]
+        if c == 'v ':
+            p = line.split()
+            pos.append((float(p[1]), float(p[2]), float(p[3])))
+        elif c == 'o ':
+            cur = line[2:].strip()
+            if cur in groups:
+                parts[cur] = {'pos': [], 'map': {}, 'uvs': [], 'uvmap': {}, 'tris': []}
+        elif line.startswith('usemtl'):
+            mat = line.split(None, 1)[1].strip()
+        elif c == 'f ' and cur in parts:
+            d = parts[cur]
+            corners = []
+            for tok in line.split()[1:]:
+                vi = int(tok.split('/')[0])
+                vi = vi - 1 if vi > 0 else len(pos) + vi
+                li = d['map'].get(vi)
+                if li is None:
+                    li = d['map'][vi] = len(d['pos'])
+                    d['pos'].append(pos[vi])
+                corners.append(li)
+            ui = d['uvmap'].get(mat)
+            if ui is None:
+                ui = d['uvmap'][mat] = len(d['uvs'])
+                d['uvs'].append(material_uv.get(mat, (0.01, 0.01)))
+            for k in range(1, len(corners) - 1):
+                d['tris'].append([(corners[0], ui), (corners[k], ui), (corners[k + 1], ui)])
+    return {n: (d['pos'], d['uvs'], d['tris']) for n, d in parts.items()}
+
+
+def make_model_entries_multi(template, parts, root):
+    """parts: {part_name: (pos, uv, tris)} already in game coordinates. `root` becomes the hierarchy root,
+    all others hang off it (the layout of the game's own static buildings: base + wallNN/door/...)."""
+    entries = []
+    for name, (pos, uv, tris) in parts.items():
+        fig = build_figure(pos, uv, tris, HEADER7, HEADER8, name)
+        entries.append((name, model_io._fig_bytes(fig, '_raw_uv_')))
+    order = [root] + sorted(n for n in parts if n != root)
+    lnk = struct.pack('<I', len(order) - 1) if False else struct.pack('<I', len(order) - 1)
+    for n in order[1:]:
+        a, b = n.encode('ascii') + b'\0', root.encode('ascii') + b'\0'
+        lnk += struct.pack('<I', len(a)) + a + struct.pack('<I', len(b)) + b
+    # the game's lists put the root first with an empty parent
+    ra = root.encode('ascii') + b'\0'
+    lnk = struct.pack('<I', len(order)) + struct.pack('<I', len(ra)) + ra + struct.pack('<I', 0) + lnk[4:]
+    entries.append((template, lnk))
+    bon = [(n, bytes(96)) for n in parts]
+    return [(template + '.mod', _nested(entries)), (template + '.bon', _nested(bon))]
+
+
+def transform_parts(parts, height, y_up=True, center=True):
+    """Blender (Y up) -> game (Z up), one common scale so that the whole building is `height` m tall, the lowest
+    point at z = 0 and (optionally) the footprint centred on x = y = 0."""
+    conv = {}
+    for n, (pos, uv, tris) in parts.items():
+        conv[n] = [((x, -z, y) if y_up else (x, y, z)) for x, y, z in pos]
+    allp = [p for ps in conv.values() for p in ps]
+    lo = [min(p[i] for p in allp) for i in range(3)]
+    hi = [max(p[i] for p in allp) for i in range(3)]
+    s = height / max(hi[2] - lo[2], 1e-9)
+    cx, cy = ((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2) if center else (0.0, 0.0)
+    out = {}
+    for n, (pos, uv, tris) in parts.items():
+        out[n] = ([((x - cx) * s, (y - cy) * s, (z - lo[2]) * s) for x, y, z in conv[n]],
+                  [(u, v) for u, v in uv], tris)
+    return out, s, tuple((hi[i] - lo[i]) * s for i in range(3))

@@ -1,0 +1,62 @@
+name: hut
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: xcb
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      GAME_DIR: ${{ github.workspace }}/game_data
+      SHOT_DIR: ${{ github.workspace }}/shots
+      HUT_DIR: ${{ github.workspace }}/hut_src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libglx-mesa0 libgl1-mesa-dri libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0 libxcb-cursor0 xvfb libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0 libxcb-xfixes0 libglu1-mesa
+          pip install PySide6 PyOpenGL Pillow numpy pytest
+      - name: Downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p game_data hut_src /tmp/rel
+          gh release download PZ-1 -p '*.zip' -D /tmp/rel
+          for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d game_data; done
+          gh release download Hunterhouse -D hut_src
+          ls -la hut_src
+      - name: Build and render
+        run: |
+          xvfb-run -a -s "-screen 0 1280x800x24" python -m pytest tests/test_new_hut.py -v -s 2>&1 | tee test_log_hut.txt
+      - name: Package
+        run: |
+          python tools/add_hut.py game_data hut_out hut_src
+          cat > hut_out/README.txt <<'TXT'
+          Домик охотника рядом с развалинами на первой карте (zone1), для теста.
+          Скопируй в КОПИЮ игры с заменой (оригиналы сохрани):
+            Maps/zone1.mob
+            Res/figures.res   (добавлены hunthut.mod, hunthut.bon)
+            Res/textures.res  (добавлена hunthut.mmp)
+          Дом стоит в (66, 128). Цвета плоские (в .mtl не было текстур), дверь пока статичная.
+          TXT
+          rm -f hut_out/*/*.bak
+          cd hut_out && zip -qr ../hunterhouse_mod.zip Maps Res README.txt && cd ..
+          gh release delete hunterhouse-mod -y --cleanup-tag 2>/dev/null || true
+          gh release create hunterhouse-mod hunterhouse_mod.zip --title "Домик охотника на zone1" --notes "Изменённые файлы, инструкция в README."
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Publish results
+        if: always()
+        run: |
+          mkdir -p /tmp/res && cp -r shots /tmp/res/ 2>/dev/null || true
+          cp test_log*.txt /tmp/res/ 2>/dev/null || true
+          cd /tmp/res
+          git init -q -b ci-results
+          git config user.name ci; git config user.email ci@users.noreply.github.com
+          git add -A; git commit -qm "hut results" || true
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-results
