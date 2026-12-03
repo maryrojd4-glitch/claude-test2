@@ -1,0 +1,33 @@
+name: bzclone
+on:
+  workflow_dispatch:
+    inputs:
+      src: {description: 'zone to clone', default: 'bz10k'}
+      new: {description: 'new zone name', default: 'bz21k'}
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install Pillow numpy pytest
+      - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p game_data /tmp/rel
+          gh release download PZ-1 -p '*.zip' -D /tmp/rel
+          for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d game_data; done
+          python tools/clone_bz.py game_data bz_out "${{ inputs.src }}" "${{ inputs.new }}" "Копия ${{ inputs.src }}"
+          cat > bz_out/README.txt <<'TXT'
+          Клон брифинговой зоны. ТЕСТ. Скопируй в КОПИЮ игры с заменой:
+          Maps/<new>.mpr, Maps/<new>.mob, Camera/<new>.cam, Res/textures.res, Res/texts.res (+ Res/textslmp.res, если есть).
+          Выходов (#exit) в клоне нет: из игры в зону пока не попасть, её надо соединить с картой мира (следующий шаг).
+          TXT
+          cd bz_out && zip -qr ../bzclone.zip . && cd ..
+          gh release delete bzclone-mod -y --cleanup-tag 2>/dev/null || true
+          gh release create bzclone-mod bzclone.zip --title "Клон брифинговой зоны" --notes "README внутри"
