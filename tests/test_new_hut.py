@@ -69,3 +69,17 @@ def test_hut_in_zone1(qapp, built):
         for _ in range(6):
             qapp.processEvents()
         v.grabFramebuffer().save(os.path.join(SHOTS, 'obj_%s.png' % tmpl))
+
+    doors = [x for x in v.mob_doc.objects if x.template == 'hunthdoor']
+    assert len(doors) == 1 and doors[0].kind == 'lever'
+    d = doors[0]
+    insts = v.obj_instances.get(id(d), [])
+    assert insts and insts[0].morphs, 'door has no morph variants'
+    for tag, wx, wy in (('closed', 0, 0), ('half', 0, 0.5), ('open_y', 0, 1), ('open_x', 1, 0)):
+        v.set_object_morph(d, wx, wy, 0.0)
+        v.target = [d.x, v.terrain.height_at_world(d.x, d.y) + 1.5, d.y - 2.0]
+        v.distance, v.pitch, v.yaw = 7, 15, 0
+        v.update()
+        for _ in range(6):
+            qapp.processEvents()
+        v.grabFramebuffer().save(os.path.join(SHOTS, 'hutdoor_%s.png' % tag))

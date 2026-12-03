@@ -2,7 +2,7 @@
 from eiconv.figure import CFigure
 
 
-def build_figure(positions, uvs, faces, header7, header8, name):
+def build_figure(positions, uvs, faces, header7, header8, name, open_positions=None, open_slots=(1, 2, 3, 5, 6, 7)):
     """
     Rebuilds a CFigure's geometry from parsed OBJ data, mirroring
     scene_utils.collect_mesh()'s algorithm for a morph_component_count==1
@@ -19,6 +19,7 @@ def build_figure(positions, uvs, faces, header7, header8, name):
     # instead of collect_mesh()'s O(n^2) scan, same end result, much faster.
     dedup_v_map = {}
     pos_key_to_dedup_index = {}
+    first_orig = []        # deduped index -> first original index (to pick the matching 'open' position)
     for orig_idx, pos in enumerate(positions):
         key = (round(pos[0], 6), round(pos[1], 6), round(pos[2], 6))
         if key in pos_key_to_dedup_index:
@@ -26,6 +27,7 @@ def build_figure(positions, uvs, faces, header7, header8, name):
         else:
             dedup_index = len(fig.verts[0])
             fig.verts[0].append(pos)
+            first_orig.append(orig_idx)
             pos_key_to_dedup_index[key] = dedup_index
             dedup_v_map[orig_idx] = dedup_index
 
@@ -127,5 +129,23 @@ def build_figure(positions, uvs, faces, header7, header8, name):
     # --- single-part item: duplicate base geometry into all 8 morph slots ---
     fig.fillVertices()
     fig.fillAux()
+
+    if open_positions is not None:
+        # Morph slots: 0 and 4 stay 'closed' (= the base geometry); the slots in `open_slots` get the 'open' geometry.
+        # Which complexion axis the game uses for a lever's state is not settled, so every slot that differs from 0
+        # in either of the first two axes is 'open' (hedge: the door moves whichever of x / y the engine drives).
+        if len(open_positions) != len(positions):
+            raise ValueError('open geometry must have the same vertices as the closed one')
+        op = [tuple(open_positions[first_orig[i]]) for i in range(count_vert)]
+        while len(op) % 4 != 0:
+            op.append((0.0, 0.0, 0.0))
+        mn = [min(v[i] for v in op[:count_vert]) for i in range(3)]
+        mx = [max(v[i] for v in op[:count_vert]) for i in range(3)]
+        ctr = tuple((mn[i] + mx[i]) * 0.5 for i in range(3))
+        rad = (sum((mx[i] - mn[i]) ** 2 for i in range(3)) ** 0.5) / 2
+        fig.verts = list(fig.verts)
+        for k in open_slots:
+            fig.verts[k] = op
+            fig.fmin[k], fig.fmax[k], fig.center[k], fig.radius[k] = tuple(mn), tuple(mx), ctr, rad
 
     return fig

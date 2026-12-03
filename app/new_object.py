@@ -354,12 +354,13 @@ def read_obj_parts(path, groups, material_uv):
     return {n: (d['pos'], d['uvs'], d['tris']) for n, d in parts.items()}
 
 
-def make_model_entries_multi(template, parts, root):
+def make_model_entries_multi(template, parts, root, open_parts=None):
     """parts: {part_name: (pos, uv, tris)} already in game coordinates. `root` becomes the hierarchy root,
     all others hang off it (the layout of the game's own static buildings: base + wallNN/door/...)."""
     entries = []
     for name, (pos, uv, tris) in parts.items():
-        fig = build_figure(pos, uv, tris, HEADER7, HEADER8, name)
+        fig = build_figure(pos, uv, tris, HEADER7, HEADER8, name,
+                           open_positions=(open_parts or {}).get(name))
         entries.append((name, model_io._fig_bytes(fig, '_raw_uv_')))
     order = [root] + sorted(n for n in parts if n != root)
     lnk = struct.pack('<I', len(order) - 1) if False else struct.pack('<I', len(order) - 1)
@@ -390,3 +391,116 @@ def transform_parts(parts, height, y_up=True, center=True):
         out[n] = ([((x - cx) * s, (y - cy) * s, (z - lo[2]) * s) for x, y, z in conv[n]],
                   [(u, v) for u, v in uv], tris)
     return out, s, tuple((hi[i] - lo[i]) * s for i in range(3))
+
+
+# ------------------------------------------------------------------ doors
+def swing_door(door_pos, hut_centre=(0.0, 0.0), angle_deg=90.0, outward=True):
+    """Opens a door leaf (game coordinates, z up) by rotating it about a vertical hinge axis at one of its vertical edges.
+    The door is assumed to be a thin slab: the thin horizontal axis is its normal, the other one its width.
+    The hinge is on the LEFT edge as seen from outside (away from `hut_centre`). Returns (open_positions, info)."""
+    import math
+    xs = [p[0] for p in door_pos]
+    ys = [p[1] for p in door_pos]
+    ext = (max(xs) - min(xs), max(ys) - min(ys))
+    thin = 0 if ext[0] < ext[1] else 1
+    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    n_out = [0.0, 0.0]
+    n_out[thin] = 1.0 if (cx, cy)[thin] >= hut_centre[thin] else -1.0
+    # looking at the door from outside = looking along -n_out; right = look x up, left = -right
+    lx, ly = -n_out[0], -n_out[1]
+    right = (ly, -lx)
+    left = (-right[0], -right[1])
+    wid = 1 - thin
+    side = 1.0 if left[wid] > 0 else -1.0
+    hx = (max(xs) if side > 0 else min(xs)) if wid == 0 else (min(xs) + max(xs)) / 2
+    hy = (max(ys) if side > 0 else min(ys)) if wid == 1 else (min(ys) + max(ys)) / 2
+    free = (-left[0], -left[1])                   # from the hinge towards the free edge
+    best = None
+    for sgn in (1, -1):
+        a = math.radians(angle_deg) * sgn
+        fx, fy = free[0] * math.cos(a) - free[1] * math.sin(a), free[0] * math.sin(a) + free[1] * math.cos(a)
+        score = (fx * n_out[0] + fy * n_out[1]) * (1 if outward else -1)
+        if best is None or score > best[0]:
+            best = (score, a)
+    a = best[1]
+    c, s = math.cos(a), math.sin(a)
+    out = [((hx + (x - hx) * c - (y - hy) * s), (hy + (x - hx) * s + (y - hy) * c), z) for x, y, z in door_pos]
+    info = {'hinge': (hx, hy), 'normal_out': tuple(n_out), 'centre': (cx, cy), 'angle_deg': math.degrees(a),
+            'width': ext[wid], 'thickness': ext[thin], 'z': (min(p[2] for p in door_pos), max(p[2] for p in door_pos))}
+    return out, info
+
+
+def add_lever_row(database_res, out_path, template, clone_from='stst57', place1=None, place2=None):
+    """Adds a levers.ldb row for `template`, cloned from the row of an original lever (switch time, sound, material...).
+    place1/place2 = (x, y) spots in the lever's own frame where the character stands to use it."""
+    import copy, struct, eidb_schema
+    from resfile import ResFile
+    res = ResFile(str(database_res))
+    with res.open('levers.ldb') as f:
+        raw = f.read()
+    res.close()
+    t = eidb_schema.TypedDb('levers.ldb', raw)
+    blk = t.file.block(1)
+    src = None
+    for i in range(len(blk.rows)):
+        if t.get(1, i, 0) == clone_from:
+            src = i
+        if t.get(1, i, 0) == template:
+            raise ValueError('в levers.ldb уже есть «%s»' % template)
+    if src is None:
+        raise ValueError('в levers.ldb нет образца «%s»' % clone_from)
+    blk.rows.append(copy.deepcopy(blk.rows[src]))
+    n = len(blk.rows) - 1
+    t.set(1, n, 0, template)
+    if place1 is not None or place2 is not None:
+        old = t.get(1, n, 1)
+        old = bytes.fromhex(old) if isinstance(old, str) else bytes(old)
+        a = struct.unpack('<ffff', old[:16])
+        p1 = place1 or (a[0], a[1])
+        p2 = place2 or (a[2], a[3])
+        t.set(1, n, 1, struct.pack('<ffff', p1[0], p1[1], p2[0], p2[1]).hex())
+    _rewrite_res(database_res, out_path, {'levers.ldb': t.to_bytes()})
+    return n
+
+
+def place_lever_in_mob(mob_path, template, texture, src_mob, src_template='stst57', x=0.0, y=0.0, z=0.0, yaw_deg=0.0,
+                       out_path=None, name=None):
+    """Adds one ID_LEVER (a door) copied from an original door instance found in `src_mob` (door flags, 2 states,
+    recalc-AI-graph) and re-pointed at the new model."""
+    import math
+    sfields, _ = mob_parser.parse_mob_file(src_mob)
+    ssec = mob_scene._find_objsection(sfields)
+    base = None
+    for o in mob_parser.find_all(ssec.children, 'ID_LEVER'):
+        g = lambda k: (lambda f: f.value if f else None)(mob_parser.find_first(o.children, k))
+        if g('ID_OBJTEMPLATE') == src_template and g('ID_LEVER_IS_DOOR') == 1:
+            base = o
+            break
+    if base is None:
+        raise ValueError('в %s нет двери «%s»' % (src_mob, src_template))
+    fields, _raw = mob_parser.parse_mob_file(mob_path)
+    sec = mob_scene._find_objsection(fields)
+    ids = [f.value for f in mob_parser.find_all(sec.children, 'ID_NID') if isinstance(f.value, int)]
+    new_id = (max(ids) if ids else 0) + 1
+    new = mob_parser.clone_object(base)
+    mob_parser.set_field(new, 'ID_NID', new_id)
+    mob_parser.set_field(new, 'ID_OBJNAME', name or ('%s-%d' % (template, new_id)))
+    mob_parser.set_field(new, 'ID_OBJTEMPLATE', template)
+    mob_parser.set_field(new, 'ID_PARENTTEMPLATE', template)
+    mob_parser.set_field(new, 'ID_OBJPRIMTXTR', texture)
+    mob_parser.set_field(new, 'ID_OBJSECTXTR', '')
+    mob_parser.set_field(new, 'ID_OBJ_PARENT_ID', 0)
+    mob_parser.set_field(new, 'ID_OBJPOSITION', (float(x), float(y), float(z)))
+    half = math.radians(yaw_deg) / 2.0
+    mob_parser.set_field(new, 'ID_OBJROTATION', (math.cos(half), 0.0, 0.0, math.sin(half)))
+    mob_parser.set_field(new, 'ID_OBJCOMPLECTION', (0.0, 0.0, 0.5))
+    mob_parser.set_field(new, 'ID_LEVER_CUR_STATE', 0)
+    sec.children.append(new)
+    data = mob_parser.write_chunks(fields)
+    out = out_path or mob_path
+    if os.path.abspath(out) == os.path.abspath(mob_path):
+        safesave.backup_once(out)
+    with open(out + '.tmp', 'wb') as f:
+        f.write(data)
+    os.replace(out + '.tmp', out)
+    return new_id
