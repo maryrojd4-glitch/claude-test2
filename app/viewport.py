@@ -1178,6 +1178,50 @@ class Viewport(QOpenGLWidget):
         if self.terrain_mode and self._hover is not None and self.terrain is not None:
             self._draw_brush_ring()
         self._draw_patrols()
+        self._draw_zone_exits()
+
+    def set_zone_exits(self, exits):
+        """exits: list of (label, kind, x1, y1, x2, y2), kind 'deploy' (green) or 'remove' (orange).
+        Shown as a translucent floor patch + a low wall along the outline (the spark wall's place is not known)."""
+        self.zone_exits = list(exits or [])
+        self.update()
+
+    def _draw_zone_exits(self):
+        ex = getattr(self, 'zone_exits', None)
+        if not ex or self.terrain is None:
+            return
+        gl.glDisable(gl.GL_LIGHTING)
+        gl.glDisable(gl.GL_TEXTURE_2D)
+        gl.glEnable(gl.GL_BLEND)
+        gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
+        gl.glDepthMask(gl.GL_FALSE)
+        h = self.terrain.height_at_world
+        for _label, kind, x1, y1, x2, y2 in ex:
+            col = (0.2, 0.9, 0.2) if kind == 'deploy' else (1.0, 0.55, 0.1)
+            n = 12
+            gl.glColor4f(col[0], col[1], col[2], 0.25)
+            gl.glBegin(gl.GL_QUADS)
+            for i in range(n):
+                for j in range(n):
+                    xa, xb = x1 + (x2 - x1) * i / n, x1 + (x2 - x1) * (i + 1) / n
+                    ya, yb = y1 + (y2 - y1) * j / n, y1 + (y2 - y1) * (j + 1) / n
+                    for (xx, yy) in ((xa, ya), (xb, ya), (xb, yb), (xa, yb)):
+                        gl.glVertex3f(xx, h(xx, yy) + 0.15, yy)
+            gl.glEnd()
+            gl.glColor4f(col[0], col[1], col[2], 0.45)
+            gl.glBegin(gl.GL_QUADS)
+            pts = [(x1, y1), (x2, y1), (x2, y2), (x1, y2), (x1, y1)]
+            for (xa, ya), (xb, yb) in zip(pts, pts[1:]):
+                steps = max(2, int(math.hypot(xb - xa, yb - ya)))
+                for k in range(steps):
+                    p0 = (xa + (xb - xa) * k / steps, ya + (yb - ya) * k / steps)
+                    p1 = (xa + (xb - xa) * (k + 1) / steps, ya + (yb - ya) * (k + 1) / steps)
+                    h0, h1 = h(*p0), h(*p1)
+                    gl.glVertex3f(p0[0], h0, p0[1]); gl.glVertex3f(p1[0], h1, p1[1])
+                    gl.glVertex3f(p1[0], h1 + 2.5, p1[1]); gl.glVertex3f(p0[0], h0 + 2.5, p0[1])
+            gl.glEnd()
+        gl.glDepthMask(gl.GL_TRUE)
+        gl.glDisable(gl.GL_BLEND)
 
     # ---- selection / editing (move, duplicate, delete, save) -----------
     # A plain left-click (not a drag) picks the object under the cursor;

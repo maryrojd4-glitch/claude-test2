@@ -245,3 +245,27 @@ def connect_to_world(new_text, orig_text, src, new, outer='gz1g', outer_exit=3, 
     cut = o[1]
     lines = lines[:cut] + [ln('################################################')] + edge_lines[1:] + [eol] + lines[cut:]
     return ''.join(lines)
+
+
+def parse_exits(text, zone):
+    """[(label, kind, x1, y1, x2, y2)] of the #deploy / #remove rectangles of one zone block (for drawing)."""
+    found = split_zone_block(text, zone)
+    out = []
+    if not found:
+        return out
+    exit_no, kind = None, None
+    for l in found[2]:
+        w = l.split()
+        if not w or l.startswith('##'):
+            continue
+        if w[0] == '#exit':
+            exit_no = w[1] if len(w) > 1 else '?'
+        elif w[0] in ('#deploy', '#remove'):
+            kind = w[0][1:]
+        elif kind and len(w) >= 4:
+            try:
+                out.append(('%s exit %s' % (zone, exit_no), kind, *[float(x) for x in w[:4]]))
+            except ValueError:
+                pass
+            kind = None
+    return out
