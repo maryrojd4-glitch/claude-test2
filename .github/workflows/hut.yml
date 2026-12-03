@@ -36,6 +36,7 @@ jobs:
       - name: Package
         run: |
           python tools/add_hut.py game_data hut_out hut_src
+          python tools/clone_bz.py game_data hut_out bz10k bz21k 'Новое жилище (копия bz10k)' gz1g 3 68,131,76,135.5 69.5,138.3,74.5,141
           cat > hut_out/README.txt <<'TXT'
           Домик охотника с открывающейся дверью рядом с развалинами на первой карте (zone1), ТЕСТ.
           Скопируй в КОПИЮ игры с заменой (оригиналы сохрани):
@@ -43,6 +44,9 @@ jobs:
             Res/figures.res      (hunthut.mod/.bon, hunthdoor.mod/.bon)
             Res/textures.res     (hunthut.mmp)
             Res/database.res     (в levers.ldb новая строка hunthdoor, клон строки stst57)
+            Res/texts.res        (map.txt: вход в бриф.зону bz21k из дома; название зоны)
+            Maps/bz21k.mpr, Maps/bz21k.mob, Camera/bz21k.cam  (клон бриф.зоны bz10k)
+          Вход: открыть дверь, зайти в дом (зона-триггер внутри у двери) - переход в bz21k. Выход оттуда - обратно к дому.
           Дом стоит в (70, 140). Цвета плоские (в .mtl не было текстур).
           Дверь открывается наружу на 90 градусов как рычаг: подойти и использовать, как пещерные двери.
           НЕ ПРОВЕРЕНО в игре: сработает ли открытие, проходимость (AI-граф) и место, где стоит персонаж.

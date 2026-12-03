@@ -105,7 +105,7 @@ def _text_of(res_path, name):
         r.close()
 
 
-def clone_briefing_zone(game_dir, out_dir, src, new, title=None):
+def clone_briefing_zone(game_dir, out_dir, src, new, title=None, connect=None):
     """Copies the briefing zone `src` of the game in game_dir into out_dir as `new`. Returns a list of what was done."""
     if not NAME_RE.match(new):
         raise BriefingError('имя зоны: латиница в нижнем регистре и цифры, 2–16 знаков, начинается с буквы')
@@ -113,6 +113,8 @@ def clone_briefing_zone(game_dir, out_dir, src, new, title=None):
     if not os.path.isfile(os.path.join(maps, src + '.mpr')) or not os.path.isfile(os.path.join(maps, src + '.mob')):
         raise BriefingError('нет %s.mpr / %s.mob в Maps' % (src, src))
     texts = os.path.join(game_dir, 'Res', 'texts.res')
+    if os.path.isfile(os.path.join(out_dir, 'Res', 'texts.res')):
+        texts = os.path.join(out_dir, 'Res', 'texts.res')       # already changed copy: build on it
     map_txt = _text_of(texts, 'map.txt')
     if map_txt is None or split_zone_block(map_txt, src) is None:
         raise BriefingError('в map.txt нет блока «#zone %s»' % src)
@@ -143,7 +145,8 @@ def clone_briefing_zone(game_dir, out_dir, src, new, title=None):
 
     # resources: textures.res, texts.res (+ textslmp.res)
     tex_out = dst('Res/textures.res')
-    shutil.copy(os.path.join(game_dir, 'Res', 'textures.res'), tex_out)
+    if not os.path.isfile(tex_out):
+        shutil.copy(os.path.join(game_dir, 'Res', 'textures.res'), tex_out)
     res = ResFile(tex_out, 'a')
     try:
         for i in range(n_tex):
@@ -156,8 +159,11 @@ def clone_briefing_zone(game_dir, out_dir, src, new, title=None):
     done.append('Res/textures.res (+%d текстур земли)' % n_tex)
 
     title = title or (new + ' (копия ' + src + ')')
-    shutil.copy(texts, dst('Res/texts.res'))
+    if os.path.abspath(texts) != os.path.abspath(dst('Res/texts.res')):
+        shutil.copy(texts, dst('Res/texts.res'))
     new_text = _insert_block(map_txt, src, new, title)
+    if connect:
+        new_text = connect_to_world(new_text, map_txt, src, new, **connect)
     repl = {'map.txt': new_text.encode('cp1251')}
     repl['zone %s' % new] = title.encode('cp1251')
     new_object._rewrite_res(dst('Res/texts.res'), dst('Res/texts.res'), repl)
@@ -175,3 +181,67 @@ def clone_briefing_zone(game_dir, out_dir, src, new, title=None):
     for b in __import__('glob').glob(os.path.join(out_dir, '*', '*.bak')):
         os.remove(b)
     return done
+
+
+def _exits_of(block_lines):
+    """The '#exit' part of a block (with its '## To ...' comment line), lines kept."""
+    for k, ln in enumerate(block_lines):
+        if ln.startswith('#exit'):
+            while k > 0 and block_lines[k - 1].startswith('##') and not block_lines[k - 1].startswith('####'):
+                k -= 1
+            return block_lines[k:]
+    return []
+
+
+def connect_to_world(new_text, orig_text, src, new, outer='gz1g', outer_exit=3, deploy=None, remove=None,
+                     edge=None, title='Briefing', edge_position='-2.30 0.15 0.80', outer_title='To briefing zone'):
+    """Wires the cloned briefing zone into the global map the way the game does for its own camps:
+         outer game zone, exit <outer_exit>  ->  <new> 1
+         <new>, exit 1                       ->  edge zone <edge> 1        (the original's exit geometry is kept)
+         edge zone <edge>, exit 1            ->  <outer> <outer_exit>
+    `deploy` = rectangle (x1 y1 x2 y2) where the hero appears when he comes back to <outer>;
+    `remove` = rectangle which, when entered, takes the hero away (to the briefing zone)."""
+    edge = edge or '%s_%s' % (outer, new)
+    eol = '\r\n' if '\r\n' in new_text else '\n'
+    ln = lambda *t: ' '.join(str(x) for x in t) + eol
+    # 1. the new zone's own exits: the original's, with the edge zone renamed
+    src_blk = split_zone_block(orig_text, src)[2]
+    ex = []
+    for l in _exits_of(src_blk):
+        w = l.split()
+        if len(w) == 2 and w[0].lower().startswith('gz') and w[0].lower().endswith('_' + src.lower()):
+            l = ln(edge, w[1])
+        ex.append(l)
+    while ex and not ex[-1].strip():
+        ex.pop()
+    start, end, blk = split_zone_block(new_text, new)
+    lines = new_text.splitlines(keepends=True)
+    cut = end
+    while cut > start and not lines[cut - 1].strip():
+        cut -= 1
+    lines = lines[:cut] + [eol] + ex + [eol] + lines[cut:]
+    text = ''.join(lines)
+    # 2. exit of the outer zone + the edge zone block after it
+    o = split_zone_block(text, outer)
+    if o is None:
+        raise BriefingError('в map.txt нет зоны «%s»' % outer)
+    ostart, oend, _ = o
+    lines = text.splitlines(keepends=True)
+    cut = oend
+    while cut > ostart and not lines[cut - 1].strip():
+        cut -= 1
+    outer_exit_lines = [eol, ln('##', outer_title), ln('#exit', outer_exit), ln(new, 1)]
+    if deploy:
+        outer_exit_lines += [ln('#deploy'), ln(*deploy)]
+    if remove:
+        outer_exit_lines += [ln('#remove'), ln(*remove)]
+    edge_lines = [eol, eol, ln('##', 'WAY from', outer, 'to', new), ln('#zone', edge, 'ingos edge'),
+                  ln('#position'), ln(edge_position), eol, ln('## To', outer), ln('#exit 1'), ln(outer, outer_exit)]
+    lines = lines[:cut] + outer_exit_lines + lines[cut:]
+    text = ''.join(lines)
+    # edge block after the outer block ends (its '####' separator)
+    o = split_zone_block(text, outer)
+    lines = text.splitlines(keepends=True)
+    cut = o[1]
+    lines = lines[:cut] + [ln('################################################')] + edge_lines[1:] + [eol] + lines[cut:]
+    return ''.join(lines)
