@@ -37,12 +37,15 @@ jobs:
         run: |
           python tools/add_hut.py game_data hut_out hut_src
           cat > hut_out/README.txt <<'TXT'
-          Домик охотника рядом с развалинами на первой карте (zone1), для теста.
+          Домик охотника с открывающейся дверью рядом с развалинами на первой карте (zone1), ТЕСТ.
           Скопируй в КОПИЮ игры с заменой (оригиналы сохрани):
-            Maps/zone1.mob
-            Res/figures.res   (добавлены hunthut.mod, hunthut.bon)
-            Res/textures.res  (добавлена hunthut.mmp)
-          Дом стоит в (70, 140). Цвета плоские (в .mtl не было текстур), дверь пока статичная.
+            Maps/zone1.mob       (добавлены домик hunthut и дверь-рычаг hunthdoor)
+            Res/figures.res      (hunthut.mod/.bon, hunthdoor.mod/.bon)
+            Res/textures.res     (hunthut.mmp)
+            Res/database.res     (в levers.ldb новая строка hunthdoor, клон строки stst57)
+          Дом стоит в (70, 140). Цвета плоские (в .mtl не было текстур).
+          Дверь открывается наружу на 90 градусов как рычаг: подойти и использовать, как пещерные двери.
+          НЕ ПРОВЕРЕНО в игре: сработает ли открытие, проходимость (AI-граф) и место, где стоит персонаж.
           TXT
           rm -f hut_out/*/*.bak
           cd hut_out && zip -qr ../hunterhouse_mod.zip Maps Res README.txt && cd ..
