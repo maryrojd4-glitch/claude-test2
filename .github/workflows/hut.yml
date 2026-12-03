@@ -36,7 +36,7 @@ jobs:
       - name: Package
         run: |
           python tools/add_hut.py game_data hut_out hut_src
-          python tools/clone_bz.py game_data hut_out bz10k bz21k 'Новое жилище (копия bz10k)' gz1g 3 68,131,76,135.5 69.5,138.3,74.5,141
+          python tools/clone_bz.py game_data hut_out bz10k bz21k 'Новое жилище (копия bz10k)' gz1g 3 68.1,125.8,74.1,132.8 65.1,132.8,77.1,144.8
           cat > hut_out/README.txt <<'TXT'
           Домик охотника с открывающейся дверью рядом с развалинами на первой карте (zone1), ТЕСТ.
           Скопируй в КОПИЮ игры с заменой (оригиналы сохрани):
