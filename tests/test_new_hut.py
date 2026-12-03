@@ -58,3 +58,14 @@ def test_hut_in_zone1(qapp, built):
         for _ in range(6):
             qapp.processEvents()
         v.grabFramebuffer().save(os.path.join(SHOTS, 'hut_%s.png' % tag))
+
+    for tmpl in ('stwali1', 'stwame1', 'stbuho7'):
+        o = [x for x in v.mob_doc.objects if x.template == tmpl]
+        if not o:
+            continue
+        v.target = [o[0].x, o[0].y + 1.5, o[0].z]
+        v.distance, v.pitch, v.yaw = 12, 25, 40
+        v.update()
+        for _ in range(6):
+            qapp.processEvents()
+        v.grabFramebuffer().save(os.path.join(SHOTS, 'obj_%s.png' % tmpl))

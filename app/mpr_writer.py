@@ -46,9 +46,12 @@ def _tiles(grid):
 
 def serialize_sector(sec):
     out = bytearray(struct.pack('<IB', P.SEC_SIGNATURE, 3 if sec.has_water else 0))
-    out += _verts(sec.land_vertices) + _tiles(sec.land_tiles)
+    out += _verts(sec.land_vertices)
     if sec.has_water:
-        out += _verts(sec.water_vertices) + _tiles(sec.water_tiles)
+        out += _verts(sec.water_vertices)
+    out += _tiles(sec.land_tiles)
+    if sec.has_water:
+        out += _tiles(sec.water_tiles)
         for row in range(P.N_TILE):
             for col in range(P.N_TILE):
                 out += struct.pack('<h', sec.water_material[row][col])

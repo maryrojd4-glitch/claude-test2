@@ -151,13 +151,15 @@ def _parse_sector(buf, x, y):
     if sig != SEC_SIGNATURE:
         raise ValueError('bad sector signature for %d,%d: 0x%08x' % (x, y, sig))
     pos = 5
-    land_vertices, pos = _read_vertex_grid(buf, pos)
-    land_tiles, pos = _read_tile_grid(buf, pos)
-
-    water_vertices = water_tiles = water_material = None
     has_water = (sec_type == 3)
+    land_vertices, pos = _read_vertex_grid(buf, pos)
+    water_vertices = water_tiles = water_material = None
+    # real layout (checked on zone1: tile values only make sense this way):
+    # land vertices, [water vertices], land tiles, [water tiles, water material]
     if has_water:
         water_vertices, pos = _read_vertex_grid(buf, pos)
+    land_tiles, pos = _read_tile_grid(buf, pos)
+    if has_water:
         water_tiles, pos = _read_tile_grid(buf, pos)
         water_material = [[0] * N_TILE for _ in range(N_TILE)]
         for row in range(N_TILE):
