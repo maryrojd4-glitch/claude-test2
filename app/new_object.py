@@ -397,7 +397,7 @@ def transform_parts(parts, height, y_up=True, center=True):
 def swing_door(door_pos, hut_centre=(0.0, 0.0), angle_deg=90.0, outward=True):
     """Opens a door leaf (game coordinates, z up) by rotating it about a vertical hinge axis at one of its vertical edges.
     The door is assumed to be a thin slab: the thin horizontal axis is its normal, the other one its width.
-    The hinge is on the LEFT edge as seen from outside (away from `hut_centre`). Returns (open_positions, info)."""
+    The hinge is on one vertical edge (the one with the iron straps on the hut's door) (away from `hut_centre`). Returns (open_positions, info)."""
     import math
     xs = [p[0] for p in door_pos]
     ys = [p[1] for p in door_pos]
@@ -409,7 +409,7 @@ def swing_door(door_pos, hut_centre=(0.0, 0.0), angle_deg=90.0, outward=True):
     # looking at the door from outside = looking along -n_out; right = look x up, left = -right
     lx, ly = -n_out[0], -n_out[1]
     right = (ly, -lx)
-    left = (-right[0], -right[1])
+    left = right      # as it turns out in the viewer the hinge straps of the hut door sit on this side
     wid = 1 - thin
     side = 1.0 if left[wid] > 0 else -1.0
     hx = (max(xs) if side > 0 else min(xs)) if wid == 0 else (min(xs) + max(xs)) / 2
