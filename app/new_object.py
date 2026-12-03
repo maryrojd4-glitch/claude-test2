@@ -311,8 +311,8 @@ def palette_texture(colors, cols=8, tile=(32, 16)):
     for i, n in enumerate(names):
         c, r = i % cols, i // cols
         img.paste(colors[n] + (255,), (c * tile[0], r * tile[1], (c + 1) * tile[0], (r + 1) * tile[1]))
-        # game/viewer V runs from the BOTTOM of the image (V=1 is the top row), like OBJ's vt
-        centres[n] = ((c + 0.5) * tile[0] / w, 1.0 - (r + 0.5) * tile[1] / h)
+        # game V = fraction from the image TOP (measured on real models, see viewport.py)
+        centres[n] = ((c + 0.5) * tile[0] / w, (r + 0.5) * tile[1] / h)
     return img, centres
 
 

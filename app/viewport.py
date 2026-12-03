@@ -452,6 +452,9 @@ class FigureInstance:
             for v, n, uv in zip((v0, v1, v2), normals, uvs):
                 gl.glNormal3f(*n)
                 if uv is not None:
+                    # CORRECTED (Dec 2026): objects need NO flip. Measured on zone1: with the flip, 40% of
+                    # HumanHouse02 samples land on the white atlas padding (3% without), fence03 logs go white.
+                    # (The old note below came from a single thatch-hut test and was wrong.)
                     # V needs the same flip as the baked ground texture
                     # (PIL's row 0 = top, but our mmp decoder's row 0
                     # ends up at GL's v=0 after upload) -- verified by
@@ -464,7 +467,7 @@ class FigureInstance:
                     # (My first guess, from reading the engine source
                     # alone, was "no flip needed" -- that guess was wrong;
                     # this is the actually-tested answer.)
-                    gl.glTexCoord2f(uv[0], 1.0 - uv[1])
+                    gl.glTexCoord2f(uv[0], uv[1])  # game V = fraction from the image TOP (decoder row 0 = GL v 0)
                 gl.glVertex3f(*v)
         gl.glEnd()
 
