@@ -63,7 +63,7 @@ def test_hut_in_zone1(qapp, built):
         o = [x for x in v.mob_doc.objects if x.template == tmpl]
         if not o:
             continue
-        v.target = [o[0].x, o[0].y + 1.5, o[0].z]
+        v.target = [o[0].x, v.terrain.height_at_world(o[0].x, o[0].y) + 1.5, o[0].y]
         v.distance, v.pitch, v.yaw = 12, 25, 40
         v.update()
         for _ in range(6):
