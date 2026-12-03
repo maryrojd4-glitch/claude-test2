@@ -140,6 +140,9 @@ class MainWindow(QMainWindow):
         mq_action = QAction('Квест / брифинг (.mq)...', self)
         mq_action.triggered.connect(self._open_mq)
         bar.addAction(mq_action)
+        quest_action = QAction('Квест (дойти до места)...', self)
+        quest_action.triggered.connect(self._open_quest)
+        bar.addAction(quest_action)
         check_action = QAction('Проверить мод', self)
         check_action.triggered.connect(self._check_mod)
         bar.addAction(check_action)
@@ -327,6 +330,14 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage('Ошибка открытия квеста: %s' % ex, 8000)
             return
         self._mq_dialog.show()
+
+    def _open_quest(self):
+        if self.viewport.mob_doc is None:
+            self.statusBar().showMessage('Сначала откройте зону (.mob)', 5000)
+            return
+        from quest_dialog import QuestDialog
+        self._quest_dialog = QuestDialog(self.viewport, self, on_mob_changed=self._load_mob)
+        self._quest_dialog.show()
 
     def _open_db(self):
         start = ''

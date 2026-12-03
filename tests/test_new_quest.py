@@ -7,6 +7,9 @@ from resfile import ResFile
 GAME = os.environ.get('GAME_DIR', '/home/claude/work/dl/game')
 
 
+import pytest
+
+@pytest.mark.skipif(not os.path.isfile(GAME + '/Maps/zone1.mob'), reason='нет данных игры')
 def test_quest():
     out = tempfile.mkdtemp()
     add_quest.build(GAME, out)

@@ -680,6 +680,7 @@ class Viewport(QOpenGLWidget):
         # Terrain editing (see terrain_edit): brush modes raise/lower/smooth/flatten
         self.mpr_path = None
         self.mpr_dirty = False
+        self.pick_callback = None
         self.terrain_mode = None
         self.brush_radius = 6.0
         self.brush_strength = 1.0
@@ -1353,6 +1354,13 @@ class Viewport(QOpenGLWidget):
         self.update()
 
     def _handle_click(self, pos):
+        cb = getattr(self, 'pick_callback', None)
+        if cb is not None:
+            hit = self._terrain_hit(pos)
+            if hit is not None:
+                self.pick_callback = None
+                cb(hit[0], hit[1])
+                return
         inst = self._pick_instance(pos)
         scene_obj = inst.scene_obj if inst is not None else None
         self._set_selection(scene_obj)

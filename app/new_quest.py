@@ -158,3 +158,48 @@ def add_texts(texts_res, out_path, qid, text, block):
     new_object._rewrite_res(texts_res, out_path, {
         'quest ' + qid: text.encode('cp1251'),
         'map.txt': mp.encode('cp1251')})
+
+
+def simple_chains(qid, zone, spot, radius=2.5, delay=60):
+    """The two script chains of the simplest quest: give it a moment after the zone starts, complete it in a circle."""
+    var = 'q.%s.%s' % (zone, qid)
+    flag = 'QS_%s' % qid
+    return [
+        {'check': ('%s start' % qid, ['Not(IsEqual(GSGetVar(0,"%s"),1))' % flag]),
+         'action': ('%s give' % qid, ['GSSetVar(0,"%s",1)' % flag, 'Sleep(%d)' % delay,
+                                      'GSSetVarMax(0,"%s",1)' % var, 'GSSetVarMax(0,"%s.1",1)' % var])},
+        {'check': ('%s in place' % qid, ['IsEqual(GSGetVar(0,"%s"),1)' % var,
+                                         'IsLess(DistanceUnitPoint(GetUnitOfPlayer(0,0),%g,%g),%g)'
+                                         % (spot[0], spot[1], radius)]),
+         'action': ('%s done' % qid, ['GSSetVarMax(0,"%s.1",2)' % var, 'GSSetVarMax(0,"%s",2)' % var,
+                                      'QuestComplete(0,"%s")' % qid])},
+    ]
+
+
+def script_has_quest(mob_path, qid):
+    fields, _ = mob_parser.parse_mob_file(mob_path)
+    key = ('%s start' % qid)
+    for x in _walk(fields):
+        if x.name == 'ID_VSS_TITLE' and x.value == key:
+            return True
+    return False
+
+
+def zone_name_for(texts_res, mob_stem):
+    """Zone name in map.txt (e.g. 'gz1g') whose '#res' line mentions the mob's file stem (e.g. 'zone1')."""
+    res = ResFile(str(texts_res))
+    try:
+        with res.open('map.txt') as f:
+            text = f.read().decode('cp1251', 'replace')
+    finally:
+        res.close()
+    zone = None
+    lines = text.splitlines()
+    for i, ln in enumerate(lines):
+        if ln.startswith('#zone '):
+            zone = ln.split()[1]
+        elif ln.startswith('#res') and zone:
+            for nxt in lines[i + 1:i + 4]:
+                if nxt.split()[:1] == [mob_stem] or (len(nxt.split()) > 1 and nxt.split()[1] == mob_stem):
+                    return zone
+    return None
