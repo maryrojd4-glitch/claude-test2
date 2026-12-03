@@ -344,6 +344,10 @@ class FigureInstance:
         # is drawn from its un-baked geometry through the pose matrix.
         self.bake_offset = bake_offset
         self.part_name = part_name
+        # Morphing: the FIG8 format stores 8 geometry variants per part (the corners of a cube);
+        # doors/gates/chests are drawn by interpolating between them. `morphs` = None for static parts.
+        self.morphs = None
+        self.morph_w = (0.0, 0.0, 0.0)
         self.pose = None
         self._bounds = self._compute_bounds()
 
@@ -406,6 +410,30 @@ class FigureInstance:
             except Exception:
                 pass
         cls._lists = {}
+
+    def set_morph(self, wx, wy, wz):
+        """Trilinear blend of the 8 variants; slot index = bx + 2*by + 4*bz. Door opening on the
+        original models (stst57, stga6, ...) is the bit-1 axis (slot 0 closed -> slot 2 open)."""
+        if not self.morphs:
+            return False
+        w = (min(1.0, max(0.0, wx)), min(1.0, max(0.0, wy)), min(1.0, max(0.0, wz)))
+        if w == self.morph_w:
+            return True
+        coef = [((w[0] if k & 1 else 1 - w[0]) * (w[1] if k & 2 else 1 - w[1]) * (w[2] if k & 4 else 1 - w[2]))
+                for k in range(8)]
+        n = len(self.morphs[0])
+        out = []
+        for i in range(n):
+            x = y = z = 0.0
+            for k in range(8):
+                c = coef[k]
+                if c:
+                    px, py, pz = self.morphs[k][i]
+                    x += c * px; y += c * py; z += c * pz
+            out.append((x, y, z))
+        self.positions = out          # new list -> new display-list key
+        self.morph_w = w
+        return True
 
     def _call_geometry(self, textured, local=False):
         key = (id(self.positions), id(self.triangles), id(self.normals),
@@ -630,6 +658,7 @@ class Viewport(QOpenGLWidget):
         self.mob_doc = None          # mob_scene.MobDocument or None
         self.obj_instances = {}      # id(scene_obj) -> list[FigureInstance]
         self.selected_obj = None     # mob_scene.SceneObject or None
+        self._morph_variants = {}    # ((template, body_parts), part) -> 8 position lists (animated models only)
         self._mesh_cache = {}        # (template, body_parts tuple) -> built parts or None
         self._figures_res_path = None  # kept so duplicate() can resolve new instances later
 
@@ -792,6 +821,7 @@ class Viewport(QOpenGLWidget):
         self.mob_doc = doc
         self._figures_res_path = res_path
         self._mesh_cache = {}
+        self._morph_variants = {}
         self.obj_instances = {}
         self.selected_obj = None
         self._release_gl_lists()
@@ -831,6 +861,15 @@ class Viewport(QOpenGLWidget):
                kinds['light'], kinds['sound'], kinds['particle'], kinds['trap'])
         )
 
+    def set_object_morph(self, obj, wx=0.0, wy=0.0, wz=0.0):
+        """Moves every morphing part of one placed object (lever/door/gate) to the given weights."""
+        done = False
+        for inst in self.obj_instances.get(id(obj), []) or self.obj_instances.get(obj, []):
+            done = inst.set_morph(wx, wy, wz) or done
+        if done:
+            self.update()
+        return done
+
     def _resolve_mesh_parts(self, obj, res):
         """Returns the built mesh parts for obj's (template, body_parts)
         combo -- list of (positions, normals, uvs, triangles,
@@ -855,6 +894,14 @@ class Viewport(QOpenGLWidget):
                     positions, normals, uvs, triangles = fig_parser.flatten_mesh(fig)
                     if ox or oy or oz:
                         positions = [(px + ox, py + oy, pz + oz) for px, py, pz in positions]
+                    if any(fig.verts[k] != fig.verts[0] for k in range(1, 8)):
+                        variants = []
+                        for k in range(8):
+                            pk = fig_parser.flatten_mesh(fig, complection=k)[0]
+                            if ox or oy or oz:
+                                pk = [(px + ox, py + oy, pz + oz) for px, py, pz in pk]
+                            variants.append(pk)
+                        self._morph_variants[(cache_key, part_name)] = variants
                     built.append((positions, normals, uvs, triangles, fig.texture_number, part_name,
                                   (ox, oy, oz)))
                 except Exception:
@@ -891,6 +938,9 @@ class Viewport(QOpenGLWidget):
                                        texture_library=self.obj_textures,
                                        scene_obj=obj, bake_offset=bake,
                                        part_name=part_name)
+            mv = self._morph_variants.get(((obj.template, tuple(obj.body_parts)), part_name))
+            if mv:
+                instance.morphs = mv
             self.figures.append(instance)
             instances.append(instance)
 
@@ -1357,6 +1407,7 @@ class Viewport(QOpenGLWidget):
         for f in self.figures:
             f.texture_library = self.obj_textures
         self._mesh_cache = {}
+        self._morph_variants = {}
         self.update()
 
     def create_object(self, kind, opts):
