@@ -87,14 +87,14 @@ def test_hut_in_zone1(qapp, built):
     # the transition rectangles of the briefing-zone link, drawn on the map
     import briefing_zone as B
     B.clone_briefing_zone(GAME, built, 'bz10k', 'bz21k', 'T', dict(
-        outer='gz1g', outer_exit=3, deploy=(68.1, 125.8, 74.1, 132.8), remove=(65.1, 132.8, 77.1, 144.8)))
+        outer='gz1g', outer_exit=3, deploy=(68.5, 129, 74.5, 135), remove=(69, 138.2, 74.5, 141.5)))
     txt = B._text_of(os.path.join(built, 'Res', 'texts.res'), 'map.txt')
     rects = [r for r in B.parse_exits(txt, 'gz1g') if r[0].endswith('exit 3')]
     assert len(rects) == 2
     # and the original exit to the base, for comparison
     orig = [r for r in B.parse_exits(txt, 'gz1g') if r[0].endswith('exit 2')]
     v.set_zone_exits(rects)
-    for tag, tx, ty, dist, pitch, yaw in (('exit_top', 70, 136, 40, 80, 180), ('exit_front', 70, 134, 22, 25, 180)):
+    for tag, tx, ty, dist, pitch, yaw in (('exit_top', 70, 136, 30, 80, 180), ('exit_front', 71, 138, 9, 30, 180), ('exit_inside', 71, 139, 6, 55, 0)):
         v.target = [tx, v.terrain.height_at_world(tx, ty) + 1.0, ty]
         v.distance, v.pitch, v.yaw = dist, pitch, yaw
         v.update()
