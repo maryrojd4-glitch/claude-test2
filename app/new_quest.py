@@ -1,0 +1,160 @@
+"""
+new_quest.py -- builds one simple quest in a zone (a COPY of the game files).
+
+What a quest consists of in Evil Islands (found by reading zone1 / texts.res / quests.qdb):
+  * the visual script inside the zone's .mob (ID_VSS_SECTION: CHECK = conditions, TRIGER = actions, PATH = link);
+    the quest state is the game variable  q.<zone>.<quest>  (1 = given, 2 = done) and  q.<zone>.<quest>.<N>  per objective;
+    QuestComplete(0,"<quest>") pays the experience
+  * the text entry  'quest <id>'  in texts.res (title, description, "#subobj  N" + objective title/description)
+  * the pink spot on the map / minimap: block  "#quest <id>"  at the end of map.txt (global-map xyz + x y in the zone)
+  * a row in quests.qdb (name, experience, zone number, comment, record number)
+"""
+import copy
+import os
+import re
+import struct
+
+import mob_parser
+import mob_scene
+import new_object
+import safesave
+from resfile import ResFile
+
+
+class QuestError(Exception):
+    pass
+
+
+def _set_str(node, name, text):
+    f = mob_parser.find_first(node.children, name)
+    f.value = text
+    f.payload = text.encode('cp1251')
+
+
+def _set_byte(node, name, v):
+    f = mob_parser.find_first(node.children, name)
+    f.value = v
+    f.payload = bytes([v])
+
+
+def _set_dword(node, name, v):
+    f = mob_parser.find_first(node.children, name)
+    f.value = v
+    f.payload = struct.pack('<I', v)
+
+
+def _walk(fs):
+    for x in fs:
+        yield x
+        if x.children:
+            yield from _walk(x.children)
+
+
+def add_script_chain(mob_path, out_path, chains, var_prefix=None):
+    """chains = list of dicts: {'check': (title, [condition lines]), 'action': (title, [command lines])}.
+    Every chain = a root CHECK linked (PATH) to a TRIGER. Returns the list of new ids."""
+    fields, _ = mob_parser.parse_mob_file(mob_path)
+    sec = [x for x in _walk(fields) if x.name == 'ID_VSS_SECTION']
+    if not sec:
+        raise QuestError('в .mob нет визуального скрипта (ID_VSS_SECTION)')
+    sec = sec[0]
+    checks = [x for x in sec.children if x.name == 'ID_VSS_CHECK']
+    trigs = [x for x in sec.children if x.name == 'ID_VSS_TRIGER']
+    paths = [x for x in sec.children if x.name == 'ID_VSS_PATH']
+    if not (checks and trigs and paths):
+        raise QuestError('в скрипте нет образцов узлов')
+    ids = [c.value for x in sec.children for c in (x.children or []) if c.name == 'ID_VSS_ID']
+    nid = max(ids) + 1
+    max_y = max(struct.unpack('<4i', c.payload[:16])[3] for x in sec.children for c in (x.children or [])
+                if c.name == 'ID_VSS_RECT')
+    y = max_y + 60
+    new_ids = []
+    for ch in chains:
+        ck = copy.deepcopy(checks[0])
+        tr = copy.deepcopy(trigs[0])
+        pa = copy.deepcopy(paths[0])
+        ct, cl = ch['check']
+        at, al = ch['action']
+        _set_dword(ck, 'ID_VSS_ID', nid)
+        _set_str(ck, 'ID_VSS_TITLE', ct)
+        _set_str(ck, 'ID_VSS_COMMANDS', '\r\n'.join(cl))
+        _set_byte(ck, 'ID_VSS_ISSTART', 0)
+        mob_parser.find_first(ck.children, 'ID_VSS_RECT').payload = struct.pack('<4i', 100, 220, y, y + 60)
+        _set_dword(tr, 'ID_VSS_ID', nid + 1)
+        _set_str(tr, 'ID_VSS_TITLE', at)
+        _set_str(tr, 'ID_VSS_COMMANDS', '\r\n'.join(al))
+        _set_str(tr, 'ID_VSS_GROUP', 'none')
+        _set_byte(tr, 'ID_VSS_ISSTART', 0)
+        _set_byte(tr, 'ID_VSS_IS_USE_GROUP', 0)
+        mob_parser.find_first(tr.children, 'ID_VSS_RECT').payload = struct.pack('<4i', 300, 420, y, y + 60)
+        _set_dword(pa, 'ID_VSS_ID', nid + 2)
+        _set_dword(pa, 'ID_VSS_SRC_ID', nid)
+        _set_dword(pa, 'ID_VSS_DST_ID', nid + 1)
+        sec.children += [ck, tr, pa]
+        new_ids.append((nid, nid + 1, nid + 2))
+        nid += 3
+        y += 100
+    data = mob_parser.write_chunks(fields)
+    if os.path.abspath(out_path) == os.path.abspath(mob_path):
+        safesave.backup_once(out_path)
+    with open(out_path + '.tmp', 'wb') as f:
+        f.write(data)
+    os.replace(out_path + '.tmp', out_path)
+    return new_ids
+
+
+def quest_text(title, description, objectives):
+    """objectives = [(title, description), ...] -> the text of the 'quest <id>' entry."""
+    parts = [title, description]
+    for i, (t, d) in enumerate(objectives, 1):
+        parts += ['#subobj  %d' % i, t, d]
+    return '\r\n'.join(parts) + '\r\n'
+
+
+def map_block(qid, globe_xyz, zone_xy):
+    return '#quest %s\r\n%s\r\n%s\r\n' % (qid, ' '.join('%g' % v for v in globe_xyz), '%g %g' % tuple(zone_xy))
+
+
+def add_quest_row(database_res, out_path, qid, exp, zone_number, comment, clone_from='q0g'):
+    import eidb_schema
+    res = ResFile(str(database_res))
+    with res.open('quests.qdb') as f:
+        raw = f.read()
+    res.close()
+    t = eidb_schema.TypedDb('quests.qdb', raw)
+    blk = t.file.block(1)
+    src = None
+    recs = []
+    for i in range(len(blk.rows)):
+        n = t.get(1, i, 0)
+        if n == qid:
+            raise QuestError('в quests.qdb уже есть «%s»' % qid)
+        if n == clone_from:
+            src = i
+        recs.append(t.get(1, i, 6))
+    if src is None:
+        raise QuestError('в quests.qdb нет образца «%s»' % clone_from)
+    blk.rows.append(copy.deepcopy(blk.rows[src]))
+    n = len(blk.rows) - 1
+    t.set(1, n, 0, qid)
+    t.set(1, n, 1, float(exp))
+    t.set(1, n, 3, int(zone_number))
+    t.set(1, n, 4, comment)
+    t.set(1, n, 6, max(recs) + 1)
+    new_object._rewrite_res(database_res, out_path, {'quests.qdb': t.to_bytes()})
+    return n
+
+
+def add_texts(texts_res, out_path, qid, text, block):
+    res = ResFile(str(texts_res))
+    with res.open('map.txt') as f:
+        mp = f.read().decode('cp1251')
+    res.close()
+    if re.search(r'^#quest\s+%s\s*$' % re.escape(qid), mp, re.M):
+        raise QuestError('в map.txt уже есть квест «%s»' % qid)
+    if not mp.endswith('\n'):
+        mp += '\r\n'
+    mp += '\r\n' + block
+    new_object._rewrite_res(texts_res, out_path, {
+        'quest ' + qid: text.encode('cp1251'),
+        'map.txt': mp.encode('cp1251')})

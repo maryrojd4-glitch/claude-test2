@@ -1,0 +1,35 @@
+name: quest
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install Pillow numpy pytest
+      - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p game_data q_out /tmp/rel /tmp/hut
+          gh release download PZ-1 -p '*.zip' -D /tmp/rel
+          for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d game_data; done
+          GAME_DIR=game_data python tests/test_new_quest.py
+          gh release download hunterhouse-mod -p '*.zip' -D /tmp/hut
+          for z in /tmp/hut/*.zip; do unzip -q -o "$z" -d q_out; done
+          python tools/add_quest.py q_out q_out
+          find q_out -name '*.bak' -delete
+          cat > q_out/README.txt <<'TXT'
+          Домик охотника + простейший квест «Зайти в дом» (q99g). ТЕСТ, на КОПИИ игры.
+          Файлы: Maps/zone1.mob, Maps/bz21k.*, Camera/bz21k.cam, Res/figures.res, textures.res, database.res, texts.res.
+          Что проверить: через несколько секунд после старта в журнале появляется квест; на карте розовое пятно у домика;
+          при входе в дом квест засчитывается и начисляется опыт (100).
+          TXT
+          cd q_out && zip -qr ../quest.zip . && cd ..
+          gh release delete quest-mod -y --cleanup-tag 2>/dev/null || true
+          gh release create quest-mod quest.zip --title "Домик + квест" --notes "README внутри"
