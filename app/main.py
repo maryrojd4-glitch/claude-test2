@@ -140,6 +140,9 @@ class MainWindow(QMainWindow):
         mq_action = QAction('Квест / брифинг (.mq)...', self)
         mq_action.triggered.connect(self._open_mq)
         bar.addAction(mq_action)
+        clone_bz_action = QAction('Клон брифинговой зоны...', self)
+        clone_bz_action.triggered.connect(self._open_clone_bz)
+        bar.addAction(clone_bz_action)
         quest_action = QAction('Квест (дойти до места)...', self)
         quest_action.triggered.connect(self._open_quest)
         bar.addAction(quest_action)
@@ -330,6 +333,15 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage('Ошибка открытия квеста: %s' % ex, 8000)
             return
         self._mq_dialog.show()
+
+    def _open_clone_bz(self):
+        if self.viewport.mob_doc is None:
+            self.statusBar().showMessage('Сначала откройте любой .mob из папки игры (Maps)', 5000)
+            return
+        from clone_bz_dialog import CloneBzDialog
+        game = Path(self.viewport.mob_doc.path).parent.parent
+        self._clone_dialog = CloneBzDialog(game, self)
+        self._clone_dialog.show()
 
     def _open_quest(self):
         if self.viewport.mob_doc is None:

@@ -105,7 +105,42 @@ def _text_of(res_path, name):
         r.close()
 
 
-def clone_briefing_zone(game_dir, out_dir, src, new, title=None, connect=None):
+EMPTY_SCRIPT_SAMPLE = 'bz7g-lmp.mob'     # a game mob without any script blocks: its (short) script is the "empty" one
+
+
+def _walk_parent(fields, parent=None):
+    for x in fields:
+        yield parent, x
+        if x.children:
+            yield from _walk_parent(x.children, x)
+
+
+def clear_scripts(mob_path, sample_path):
+    """Replaces the zone script in mob_path (visual blocks AND the compiled/encrypted text script) by the empty
+    script of the game's own script-less mob `sample_path`. Returns True when something was replaced."""
+    import copy
+    import mob_parser
+    smp, _ = mob_parser.parse_mob_file(sample_path)
+    ss = next((x for _, x in _walk_parent(smp) if x.name in ('ID_SS_TEXT', 'ID_SS_TEXT_OLD')), None)
+    sec = next((x for _, x in _walk_parent(smp) if x.name == 'ID_VSS_SECTION'), None)
+    if ss is None or sec is None:
+        raise BriefingError('в образце «%s» нет скрипта' % os.path.basename(sample_path))
+    fields, _ = mob_parser.parse_mob_file(mob_path)
+    changed = False
+    for par, x in list(_walk_parent(fields)):
+        lst = par.children if par is not None else fields
+        if x.name in ('ID_SS_TEXT', 'ID_SS_TEXT_OLD'):
+            lst[lst.index(x)] = copy.deepcopy(ss); changed = True
+        elif x.name == 'ID_VSS_SECTION':
+            lst[lst.index(x)] = copy.deepcopy(sec); changed = True
+    if changed:
+        with open(mob_path + '.tmp', 'wb') as f:
+            f.write(mob_parser.write_chunks(fields))
+        os.replace(mob_path + '.tmp', mob_path)
+    return changed
+
+
+def clone_briefing_zone(game_dir, out_dir, src, new, title=None, connect=None, clean_scripts=False):
     """Copies the briefing zone `src` of the game in game_dir into out_dir as `new`. Returns a list of what was done."""
     if not NAME_RE.match(new):
         raise BriefingError('имя зоны: латиница в нижнем регистре и цифры, 2–16 знаков, начинается с буквы')
@@ -138,6 +173,12 @@ def clone_briefing_zone(game_dir, out_dir, src, new, title=None, connect=None):
         if os.path.isfile(p):
             shutil.copy(p, dst('Maps/' + new + suffix))
             done.append('Maps/' + new + suffix)
+            if clean_scripts:
+                smp = os.path.join(maps, EMPTY_SCRIPT_SAMPLE)
+                if not os.path.isfile(smp):
+                    raise BriefingError('нет образца пустого скрипта Maps/%s' % EMPTY_SCRIPT_SAMPLE)
+                if clear_scripts(dst('Maps/' + new + suffix), smp):
+                    done.append('скрипт %s очищен (пустой, как в %s)' % (new + suffix, EMPTY_SCRIPT_SAMPLE))
     cam = os.path.join(game_dir, 'Camera', src + '.cam')
     if os.path.isfile(cam):
         shutil.copy(cam, dst('Camera/%s.cam' % new))
