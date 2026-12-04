@@ -147,6 +147,9 @@ class MainWindow(QMainWindow):
         pres_action = QAction('Присутствие НПС...', self)
         pres_action.triggered.connect(self._open_presence)
         bar.addAction(pres_action)
+        avail_action = QAction('Когда доступен диалог...', self)
+        avail_action.triggered.connect(self._open_availability)
+        bar.addAction(avail_action)
         dlg_action = QAction('Диалоги (texts.res)...', self)
         dlg_action.triggered.connect(self._open_dialogs)
         bar.addAction(dlg_action)
@@ -343,6 +346,14 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage('Ошибка открытия квеста: %s' % ex, 8000)
             return
         self._mq_dialog.show()
+
+    def _open_availability(self):
+        if self.viewport.mob_doc is None:
+            self.statusBar().showMessage('Сначала откройте зону (.mob)', 5000)
+            return
+        from availability_dialog import AvailabilityDialog
+        self._avail_dialog = AvailabilityDialog(self.viewport, self, on_mob_changed=self._load_mob)
+        self._avail_dialog.show()
 
     def _open_dialogs(self):
         if self.viewport.mob_doc is None:

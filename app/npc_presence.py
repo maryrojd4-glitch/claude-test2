@@ -79,3 +79,19 @@ def add_presence_rule(mob_path, out_path, npc, hide, conditions, title=None):
     cmd = 'HideObject(GetObjectByName("%s"),%d)' % (npc, 1 if hide else 0)
     return new_quest.add_script_chain(mob_path, out_path, [
         {'start': True, 'check': (title + ' if', conds), 'action': (title, [cmd])}])
+
+
+def add_dialog_rule(mob_path, out_path, npc, briefing, conditions, value=1):
+    """Правило «когда доступен диалог»: если выполнены все условия, флаг b.<существо>.<диалог> становится value
+    (1 = диалог доступен, 2 = пройден; GSSetVarMax только повышает, пройденный диалог не вернётся в 1).
+    Так сделано в оригинале (bz10k: «Yc47 And q50b» -> b.YCF.Yc50 = 1)."""
+    if not re.match(r'^[\w]{1,24}$', briefing):
+        raise new_quest.QuestError('странное имя диалога: %r' % briefing)
+    if npc not in [n for n, _ in unit_names(mob_path)]:
+        raise new_quest.QuestError('в зоне нет существа «%s»' % npc)
+    if not conditions:
+        raise new_quest.QuestError('нужно хотя бы одно условие')
+    var = 'b.%s.%s' % (npc, briefing)
+    return new_quest.add_script_chain(mob_path, out_path, [
+        {'check': ('%s ready if' % briefing, [condition(*c) for c in conditions]),
+         'action': ('Brief %s' % briefing, ['GSSetVarMax(0,"%s",%d)' % (var, value)])}])
