@@ -21,4 +21,7 @@ def test_dialogs():
     d._write('briefing mytalk1', 'Мой диалог\r\n#show Hero 1\r\n#phrase Hero  1\r\nПривет\r\n')
     d._load()
     assert d.entries['briefing mytalk1'] == 'Мой диалог'
+    t = dialogs_dialog.calibration_text('Elder')
+    tt, st = mq_struct.parse_briefing(t.replace('\r\n', '\n'))
+    assert sum(1 for x in st if x.cmd == 'phrase') == 12 + 64 and mq_struct.format_briefing(tt, st) == t.replace('\r\n', '\n')
     print('ok')

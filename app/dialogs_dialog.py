@@ -10,6 +10,21 @@ import new_object
 from resfile import ResFile
 
 
+def calibration_text(speaker, cameras=range(1, 13), animations=range(1, 65)):
+    """Тест-диалог для калибровки: говорящий последовательно произносит «Камера k» (#CAMERA k) и «Анимация a»
+    (#ANIMATION a). Смысл номеров игра нигде не записывает в ресурсах — их видно только глазами в игре."""
+    lines = ['Тест камер и анимаций', '#show %s 1' % speaker, '#show Hero 2'] if speaker != 'Hero' else \
+            ['Тест камер и анимаций', '#show Hero 1']
+    n = 0
+    for c in cameras:
+        n += 1
+        lines += ['#ANIMATION 9', '#CAMERA %d' % c, '#phrase %s  %d' % (speaker, n), 'Камера %d, анимация 9.' % c]
+    for a in animations:
+        n += 1
+        lines += ['#ANIMATION %d' % a, '#CAMERA 3', '#phrase %s  %d' % (speaker, n), 'Анимация %d, камера 3.' % a]
+    return '\r\n'.join(lines) + '\r\n'
+
+
 class DialogsDialog(QDialog):
     def __init__(self, texts_res, unit_names=(), parent=None):
         super().__init__(parent)
@@ -27,6 +42,7 @@ class DialogsDialog(QDialog):
         row = QHBoxLayout()
         b = QPushButton('Править…'); b.clicked.connect(self._edit); row.addWidget(b)
         b = QPushButton('Новый диалог…'); b.clicked.connect(self._new); row.addWidget(b)
+        b = QPushButton('Тест камер/анимаций…'); b.clicked.connect(self._calib); row.addWidget(b)
         lay.addLayout(row)
         self.status = QLabel(''); self.status.setWordWrap(True); lay.addWidget(self.status)
         note = QLabel('Работайте на КОПИИ игры; рядом создаётся .bak. Диалог запускается из игры скриптом или '
@@ -95,6 +111,21 @@ class DialogsDialog(QDialog):
         self.status.setText('«%s» сохранён.' % name)
         self.entries[name] = new.split('\r\n', 1)[0].strip()
         self._fill()
+
+    def _calib(self):
+        names = ['Hero'] + [n for n in self.unit_names if n != 'Hero']
+        sp, ok = QInputDialog.getItem(self, 'Тест камер и анимаций', 'Кто говорит (имя существа в зоне):', names, 0, True)
+        if not ok or not sp.strip():
+            return
+        key = 'briefing camtest'
+        try:
+            self._write(key, calibration_text(sp.strip()))
+        except Exception as ex:
+            self.status.setText('Ошибка: %s' % ex); return
+        self.entries[key] = 'Тест камер и анимаций'
+        self._fill()
+        self.status.setText('Создан диалог «camtest»: 12 камер, затем анимации 1–64 (в каждой реплике написан номер). '
+                            'Включите его правилом «Когда доступен диалог» для существа, с которым говорите.')
 
     def _new(self):
         nm, ok = QInputDialog.getText(self, 'Новый диалог', 'Имя (латиница/цифры, как s24 или mytalk1):')
