@@ -144,6 +144,9 @@ class MainWindow(QMainWindow):
             a = QAction(label, self)
             a.triggered.connect(lambda _=False, m=mode: self._open_exit(m))
             bar.addAction(a)
+        pres_action = QAction('Присутствие НПС...', self)
+        pres_action.triggered.connect(self._open_presence)
+        bar.addAction(pres_action)
         clone_bz_action = QAction('Клон брифинговой зоны...', self)
         clone_bz_action.triggered.connect(self._open_clone_bz)
         bar.addAction(clone_bz_action)
@@ -337,6 +340,14 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage('Ошибка открытия квеста: %s' % ex, 8000)
             return
         self._mq_dialog.show()
+
+    def _open_presence(self):
+        if self.viewport.mob_doc is None:
+            self.statusBar().showMessage('Сначала откройте зону (.mob)', 5000)
+            return
+        from presence_dialog import PresenceDialog
+        self._presence_dialog = PresenceDialog(self.viewport, self, on_mob_changed=self._load_mob)
+        self._presence_dialog.show()
 
     def _open_exit(self, mode):
         if self.viewport.mob_doc is None or self.viewport.terrain is None:

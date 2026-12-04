@@ -78,7 +78,7 @@ def add_script_chain(mob_path, out_path, chains, var_prefix=None):
         _set_dword(ck, 'ID_VSS_ID', nid)
         _set_str(ck, 'ID_VSS_TITLE', ct)
         _set_str(ck, 'ID_VSS_COMMANDS', '\r\n'.join(cl))
-        _set_byte(ck, 'ID_VSS_ISSTART', 0)
+        _set_byte(ck, 'ID_VSS_ISSTART', 1 if ch.get('start') else 0)
         mob_parser.find_first(ck.children, 'ID_VSS_RECT').payload = struct.pack('<4i', 100, 220, y, y + 60)
         _set_dword(tr, 'ID_VSS_ID', nid + 1)
         _set_str(tr, 'ID_VSS_TITLE', at)

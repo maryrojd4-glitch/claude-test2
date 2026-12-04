@@ -36,7 +36,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python -m pytest tests -v -s --ignore=tests/test_zone_gui.py --ignore=tests/test_save.py --ignore=tests/test_new_flower.py --ignore=tests/test_new_object_dialog.py --ignore=tests/test_quest_dialog.py --ignore=tests/test_clone_bz_dialog.py --ignore=tests/test_exit_dialog.py --ignore=tests/test_blender_roundtrip.py 2>&1 | tee test_log.txt
+          python -m pytest tests -v -s --ignore=tests/test_zone_gui.py --ignore=tests/test_save.py --ignore=tests/test_new_flower.py --ignore=tests/test_new_object_dialog.py --ignore=tests/test_quest_dialog.py --ignore=tests/test_clone_bz_dialog.py --ignore=tests/test_exit_dialog.py --ignore=tests/test_presence_dialog.py --ignore=tests/test_blender_roundtrip.py 2>&1 | tee test_log.txt
       - name: GUI tests on a real zone (xvfb + software OpenGL)
         if: always()
         shell: bash
@@ -45,7 +45,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           set -o pipefail
-          xvfb-run -a -s "-screen 0 1280x800x24" python -m pytest tests/test_zone_gui.py tests/test_save.py tests/test_new_flower.py tests/test_new_object_dialog.py tests/test_quest_dialog.py tests/test_clone_bz_dialog.py tests/test_exit_dialog.py -v -s 2>&1 | tee test_log_gui.txt
+          xvfb-run -a -s "-screen 0 1280x800x24" python -m pytest tests/test_zone_gui.py tests/test_save.py tests/test_new_flower.py tests/test_new_object_dialog.py tests/test_quest_dialog.py tests/test_clone_bz_dialog.py tests/test_exit_dialog.py tests/test_presence_dialog.py -v -s 2>&1 | tee test_log_gui.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
