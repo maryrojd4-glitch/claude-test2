@@ -140,6 +140,10 @@ class MainWindow(QMainWindow):
         mq_action = QAction('Квест / брифинг (.mq)...', self)
         mq_action.triggered.connect(self._open_mq)
         bar.addAction(mq_action)
+        for label, mode in (('Сделать вход...', 'entrance'), ('Сделать выход...', 'exit')):
+            a = QAction(label, self)
+            a.triggered.connect(lambda _=False, m=mode: self._open_exit(m))
+            bar.addAction(a)
         clone_bz_action = QAction('Клон брифинговой зоны...', self)
         clone_bz_action.triggered.connect(self._open_clone_bz)
         bar.addAction(clone_bz_action)
@@ -333,6 +337,14 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage('Ошибка открытия квеста: %s' % ex, 8000)
             return
         self._mq_dialog.show()
+
+    def _open_exit(self, mode):
+        if self.viewport.mob_doc is None or self.viewport.terrain is None:
+            self.statusBar().showMessage('Сначала откройте зону (.mpr и .mob)', 5000)
+            return
+        from exit_dialog import ExitDialog
+        self._exit_dialog = ExitDialog(self.viewport, mode, self)
+        self._exit_dialog.show()
 
     def _open_clone_bz(self):
         if self.viewport.mob_doc is None:
