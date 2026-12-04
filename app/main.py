@@ -147,6 +147,9 @@ class MainWindow(QMainWindow):
         pres_action = QAction('Присутствие НПС...', self)
         pres_action.triggered.connect(self._open_presence)
         bar.addAction(pres_action)
+        dlg_action = QAction('Диалоги (texts.res)...', self)
+        dlg_action.triggered.connect(self._open_dialogs)
+        bar.addAction(dlg_action)
         clone_bz_action = QAction('Клон брифинговой зоны...', self)
         clone_bz_action.triggered.connect(self._open_clone_bz)
         bar.addAction(clone_bz_action)
@@ -340,6 +343,24 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage('Ошибка открытия квеста: %s' % ex, 8000)
             return
         self._mq_dialog.show()
+
+    def _open_dialogs(self):
+        if self.viewport.mob_doc is None:
+            self.statusBar().showMessage('Сначала откройте зону (.mob)', 5000)
+            return
+        mob = Path(self.viewport.mob_doc.path)
+        texts = mob.parent.parent / 'Res' / 'texts.res'
+        if not texts.is_file():
+            self.statusBar().showMessage('Нет Res/texts.res рядом с Maps', 5000)
+            return
+        import npc_presence
+        from dialogs_dialog import DialogsDialog
+        try:
+            names = [n for n, _ in npc_presence.unit_names(str(mob))]
+        except Exception:
+            names = []
+        self._dialogs_dialog = DialogsDialog(texts, names, self)
+        self._dialogs_dialog.show()
 
     def _open_presence(self):
         if self.viewport.mob_doc is None:
