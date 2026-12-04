@@ -1,0 +1,26 @@
+import os, shutil, sys, tempfile
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'app'))
+import pytest
+from PySide6.QtWidgets import QApplication
+import effects_dialog, effects_info
+
+GAME = os.environ.get('GAME_DIR', '/home/claude/work/dl/game')
+
+
+@pytest.mark.skipif(not os.path.isfile(GAME + '/Res/textures.res'), reason='нет данных игры')
+def test_effects():
+    app = QApplication.instance() or QApplication([])
+    sp = effects_info.spells_list(GAME + '/Res/database.res')
+    assert len(sp) == 42 and sp[0]['code'] == 'arrow'
+    names = effects_info.texture_names(GAME + '/Res/textures.res')
+    assert 'firesmoke' in effects_info.candidates('arrow', names)
+    assert 'lightning' in effects_info.candidates('lightning', names)
+    root = tempfile.mkdtemp(); os.makedirs(root + '/Res')
+    for r in ('textures.res', 'database.res'):
+        shutil.copy(GAME + '/Res/' + r, root + '/Res/' + r)
+    d = effects_dialog.EffectsDialog(root)
+    d.list.setCurrentRow(1)
+    assert d.sheet is not None and d.tex.count() > 1
+    d._tick()
+    print('ok')

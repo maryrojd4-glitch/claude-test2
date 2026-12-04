@@ -147,6 +147,9 @@ class MainWindow(QMainWindow):
         pres_action = QAction('Присутствие НПС...', self)
         pres_action.triggered.connect(self._open_presence)
         bar.addAction(pres_action)
+        fx_action = QAction('Эффекты и заклинания...', self)
+        fx_action.triggered.connect(self._open_effects)
+        bar.addAction(fx_action)
         avail_action = QAction('Когда доступен диалог...', self)
         avail_action.triggered.connect(self._open_availability)
         bar.addAction(avail_action)
@@ -346,6 +349,19 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage('Ошибка открытия квеста: %s' % ex, 8000)
             return
         self._mq_dialog.show()
+
+    def _open_effects(self):
+        if self.viewport.mob_doc is None:
+            self.statusBar().showMessage('Сначала откройте любой .mob из папки игры (Maps)', 5000)
+            return
+        from effects_dialog import EffectsDialog
+        game = Path(self.viewport.mob_doc.path).parent.parent
+        try:
+            self._fx_dialog = EffectsDialog(game, self)
+        except Exception as ex:
+            self.statusBar().showMessage('Эффекты: %s' % ex, 8000)
+            return
+        self._fx_dialog.show()
 
     def _open_availability(self):
         if self.viewport.mob_doc is None:
