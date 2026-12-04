@@ -6,7 +6,7 @@ from pathlib import Path
 from PIL import Image
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QListWidget,
+from PySide6.QtWidgets import (QTableWidget, QTableWidgetItem, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QListWidget,
                                QPushButton, QVBoxLayout)
 
 import effects_info
@@ -36,6 +36,8 @@ class EffectsDialog(QDialog):
         right = QVBoxLayout()
         self.info = QLabel(''); self.info.setWordWrap(True)
         right.addWidget(self.info)
+        self.icon = QLabel(); self.icon.setFixedSize(64, 64)
+        right.addWidget(self.icon)
         self.light = QLabel(); self.light.setFixedHeight(18)
         right.addWidget(self.light)
         self.tex = QComboBox(); self.tex.currentTextChanged.connect(self._load_tex)
@@ -49,6 +51,8 @@ class EffectsDialog(QDialog):
         right.addLayout(row)
         self.play = QCheckBox('Листать кадры'); self.play.setChecked(True)
         right.addWidget(self.play)
+        b = QPushButton('Типы частиц в картах…'); b.clicked.connect(self._particles)
+        right.addWidget(b)
         b = QPushButton('Заменить лист своим PNG…'); b.clicked.connect(self._replace)
         right.addWidget(b)
         self.status = QLabel(''); self.status.setWordWrap(True); right.addWidget(self.status)
@@ -69,11 +73,49 @@ class EffectsDialog(QDialog):
         r, g, b = s['light']
         self.light.setStyleSheet('background: rgb(%d,%d,%d); color:#fff' % (r, g, b))
         self.light.setText('  цвет света RGB %d %d %d' % (r, g, b))
+        self._show_icon(i)
         self.tex.blockSignals(True)
         self.tex.clear()
         self.tex.addItems(effects_info.candidates(s['code'], self.names))
         self.tex.blockSignals(False)
         self._load_tex(self.tex.currentText())
+
+    def _show_icon(self, row):
+        self.icon.clear()
+        n = effects_info.spell_icon_index(row, 37)
+        if n is None:
+            return
+        res = ResFile(str(self.res / 'textures.res'))
+        try:
+            with res.open('spell%04d.mmp' % n) as f:
+                m = mmp_parser.parse(f.read())
+        except Exception:
+            return
+        finally:
+            res.close()
+        w, h, data = m.rgba_mip0()
+        qi = QImage(bytes(data), w, h, QImage.Format_RGBA8888)
+        self.icon.setPixmap(QPixmap.fromImage(qi.copy()))
+        self.icon.setToolTip('значок spell%04d — подбор по порядку строки, не проверен' % n)
+
+    def _particles(self):
+        d = QDialog(self); d.setWindowTitle('Типы частиц в картах'); d.resize(640, 420)
+        lay = QVBoxLayout(d)
+        types = effects_info.particle_types(self.res.parent / 'Maps')
+        tbl = QTableWidget(len(types), 5)
+        tbl.setHorizontalHeaderLabels(['Тип', 'Имя', 'Штук', 'Масштабы', 'Карты'])
+        for r, (t, e) in enumerate(sorted(types.items(), key=lambda kv: (kv[0] is None, kv[0]))):
+            name = effects_info.KNOWN_PARTICLE_NAMES.get(t, '?')
+            maps = ', '.join('%s×%d' % kv for kv in sorted(e['maps'].items(), key=lambda kv: -kv[1])[:8])
+            for c, v in enumerate(['0x%X (%s)' % (t, t) if t is not None else '-', name, e['count'],
+                                   ', '.join('%g' % x for x in sorted(e['scales'])), maps]):
+                tbl.setItem(r, c, QTableWidgetItem(str(v)))
+        tbl.resizeColumnsToContents()
+        lay.addWidget(tbl)
+        lay.addWidget(QLabel('Тип — номер встроенного эффекта игры (0x2000 + n). Эффекты зашиты в exe, их поведение здесь '
+                             'не правится. Имя известно только там, где его подтверждает документ EI Rebuild (FireStar = '
+                             '0x2041); остальные «?».'))
+        d.exec()
 
     def _load_tex(self, name):
         self.sheet = None

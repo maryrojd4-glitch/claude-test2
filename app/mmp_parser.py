@@ -74,7 +74,7 @@ class MmpFile:
             return w, h, _decode_dxt(self.texels, w, h, self.format)
         if self.format in (FORMAT_R5G6B5, FORMAT_A1RGB5, FORMAT_ARGB4):
             return w, h, _decode_16bit(self.texels, w, h, self)
-        if self.format == FORMAT_ARGB8:
+        if self.format in (FORMAT_ARGB8, FORMAT_PNT3):
             return w, h, _decode_argb8(self.texels, w, h)
         # Unknown / PNT3 (RLE, rare on ground/object textures): flat grey
         # placeholder so the viewport still has *something* mapped rather
@@ -181,6 +181,28 @@ def _decode_dxt(data, w, h, fmt):
     return bytes(out)
 
 
+def _unpack_pnt3(src, npix):
+    """PNT3 = ARGB8 with run-length packing of transparent pixels (algorithm from the game-format write-up):
+    the stream is 32-bit words; a word that is 0 or > 1000000 is a literal pixel; any other word v is a run: the
+    literal pixels collected since the previous run are emitted, followed by v zero pixels. Result: npix ARGB8 pixels
+    (cut / padded with zeros to the exact size)."""
+    n = len(src) // 4
+    words = struct.unpack_from('<%dI' % n, src, 0)
+    out = []
+    lit = []
+    for v in words:
+        if v == 0 or v > 1000000:
+            lit.append(v)
+        else:
+            out.extend(lit); lit = []
+            out.extend([0] * v)
+        if len(out) >= npix:
+            break
+    out.extend(lit)
+    out = out[:npix] + [0] * max(0, npix - len(out))
+    return struct.pack('<%dI' % npix, *out)
+
+
 def parse(data):
     """Parse raw .mmp file bytes (e.g. read from inside a .res archive)
     into an MmpFile. `data` is the whole file's bytes."""
@@ -212,5 +234,8 @@ def parse(data):
     else:
         mip0_size = 0
 
+    if mmp.format == FORMAT_PNT3:
+        mmp.texels = _unpack_pnt3(data[pixel_start:], mmp.width * mmp.height)
+        return mmp
     mmp.texels = data[pixel_start:pixel_start + mip0_size]
     return mmp

@@ -49,3 +49,38 @@ def candidates(code, names):
         if fx in low and low[fx] not in out:
             out.append(low[fx])
     return out
+
+
+# Имена типов частиц, которые подтверждены документом EI Rebuild (effects.md): номера оригинала — диапазон 0x2000.
+KNOWN_PARTICLE_NAMES = {0x2041: 'FireStar'}
+
+
+def particle_types(maps_dir):
+    """Объекты-частицы (ID_PARTICL) всех карт папки: {тип: {'count', 'maps': {карта: число}, 'scales': set}}.
+    ID_PARTICL_TYPE — номер встроенного эффекта игры (0x2000 + n); сами эффекты зашиты в exe."""
+    import glob
+    import os
+    import mob_parser
+    import new_quest
+    out = {}
+    for p in sorted(glob.glob(os.path.join(str(maps_dir), '*.mob'))):
+        try:
+            fields, _ = mob_parser.parse_mob_file(p)
+        except Exception:
+            continue
+        name = os.path.basename(p)[:-4]
+        for x in new_quest._walk(fields):
+            if x.name == 'ID_PARTICL':
+                d = {c.name: c.value for c in x.children}
+                t = d.get('ID_PARTICL_TYPE')
+                e = out.setdefault(t, {'count': 0, 'maps': {}, 'scales': set()})
+                e['count'] += 1
+                e['maps'][name] = e['maps'].get(name, 0) + 1
+                e['scales'].add(round(d.get('ID_PARTICL_SCALE', 0.0), 2))
+    return out
+
+
+def spell_icon_index(row, n_icons):
+    """Значок заклинания spellNNNN по порядку строки: у первых строк совпадает (arrow, lightning, acid_ray, fireball);
+    дальше соответствие НЕ проверено (значков 37, заклинаний 42)."""
+    return row if row < n_icons else None
