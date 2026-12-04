@@ -171,3 +171,88 @@ def new_blank(template, n_x, n_y, level=None):
             tl = [[P.Tile(packed) for _ in range(P.N_TILE)] for _ in range(P.N_TILE)]
             m.sectors[(sx, sy)] = P.Sector(sx, sy, False, verts, tl)
     return m
+
+
+# ---------------------------------------------------------------------- water
+# Устройство водного слоя (проверено на картах игры): сектор типа 3 несёт вторую сетку вершин (33x33, плоскость воды),
+# сетку плиток (16x16; плитка воды = индекс 16, текстура 0, поворот 0..3; «нет воды» = 63/255/3 = слово 0xFFFF)
+# и материал воды на плитку (-1 = нет воды, иначе номер записи в mpr.materials; у воды первое поле записи = 3).
+WATER_TILE_INDEX = 16
+NO_WATER_TILE = 0xFFFF
+
+
+def _packed_tile(index, texture, rotation):
+    return (index & 63) | ((texture & 255) << 6) | ((rotation & 3) << 14)
+
+
+def water_materials(mpr):
+    """[(номер, (r, g, b))] материалов воды (первое поле записи = 3)."""
+    return [(i, (m[1], m[2], m[3])) for i, m in enumerate(mpr.materials) if m and m[0] == 3]
+
+
+def _ensure_water(sec):
+    if sec.has_water:
+        return
+    sec.has_water = True
+    sec.water_vertices = [[P.Vertex(0, 0, 0, FLAT_NORMAL) for _ in range(P.N_VERTEX)] for _ in range(P.N_VERTEX)]
+    sec.water_tiles = [[P.Tile(NO_WATER_TILE) for _ in range(P.N_TILE)] for _ in range(P.N_TILE)]
+    sec.water_material = [[-1] * P.N_TILE for _ in range(P.N_TILE)]
+
+
+def _set_water_z(mpr, wx, wy, z):
+    for sec, row, col in _copies(mpr, wx, wy):
+        _ensure_water(sec)
+        sec.water_vertices[row][col].z = z
+
+
+def _tile_cells(mpr, cx, cy, radius):
+    """Плитки (sx, sy, col, row), центр которых внутри круга."""
+    out = []
+    x0, x1 = int(math.floor((cx - radius) / 2)), int(math.ceil((cx + radius) / 2))
+    y0, y1 = int(math.floor((cy - radius) / 2)), int(math.ceil((cy + radius) / 2))
+    for ty in range(max(0, y0), min(mpr.world_h // 2, y1 + 1)):
+        for tx in range(max(0, x0), min(mpr.world_w // 2, x1 + 1)):
+            if math.hypot(tx * 2 + 1 - cx, ty * 2 + 1 - cy) <= radius:
+                out.append((tx // 16, ty // 16, tx % 16, ty % 16))
+    return out
+
+
+def add_water(mpr, cx, cy, radius, level, material):
+    """Ставит воду на плитки в круге: плоскость на высоте `level` (мировые единицы), материал воды `material`.
+    Возвращает множество затронутых секторов."""
+    if material not in [i for i, _ in water_materials(mpr)]:
+        raise ValueError('материал %s не водный' % material)
+    z = max(0, min(65535, int(round(level * 65535.0 / mpr.max_z))))
+    touched = set()
+    for sx, sy, col, row in _tile_cells(mpr, cx, cy, radius):
+        sec = mpr.sectors.get((sx, sy))
+        if sec is None:
+            continue
+        _ensure_water(sec)
+        sec.water_tiles[row][col] = P.Tile(_packed_tile(WATER_TILE_INDEX, 0, (col * 7 + row * 3 + sx + sy) % 4))
+        sec.water_material[row][col] = int(material)
+        touched.add((sx, sy))
+        for dy in range(3):
+            for dx in range(3):
+                wx, wy = sx * 32 + col * 2 + dx, sy * 32 + row * 2 + dy
+                _set_water_z(mpr, wx, wy, z)
+                touched |= _touched_sectors(mpr, wx, wy)
+    return touched
+
+
+def remove_water(mpr, cx, cy, radius):
+    """Убирает воду с плиток в круге; сектор без единой плитки воды теряет водный слой."""
+    touched = set()
+    for sx, sy, col, row in _tile_cells(mpr, cx, cy, radius):
+        sec = mpr.sectors.get((sx, sy))
+        if sec is None or not sec.has_water:
+            continue
+        sec.water_tiles[row][col] = P.Tile(NO_WATER_TILE)
+        sec.water_material[row][col] = -1
+        touched.add((sx, sy))
+    for key in list(touched):
+        sec = mpr.sectors[key]
+        if all(m < 0 for r in sec.water_material for m in r):
+            sec.has_water = False
+            sec.water_vertices = sec.water_tiles = sec.water_material = None
+    return touched

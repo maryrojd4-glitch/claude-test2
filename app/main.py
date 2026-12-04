@@ -120,6 +120,12 @@ class MainWindow(QMainWindow):
             a = QAction(label, self)
             a.triggered.connect(lambda _=False, md=mode: self.viewport.set_terrain_mode(md))
             bar.addAction(a)
+        water_action = QAction('Кисть: вода...', self)
+        water_action.triggered.connect(self._open_water)
+        bar.addAction(water_action)
+        unwater_action = QAction('Кисть: убрать воду', self)
+        unwater_action.triggered.connect(lambda: self.viewport.set_terrain_mode('unwater'))
+        bar.addAction(unwater_action)
         save_mpr_action = QAction('Сохранить рельеф (.mpr)', self)
         save_mpr_action.triggered.connect(self._save_mpr)
         bar.addAction(save_mpr_action)
@@ -349,6 +355,14 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage('Ошибка открытия квеста: %s' % ex, 8000)
             return
         self._mq_dialog.show()
+
+    def _open_water(self):
+        if self.viewport.terrain is None:
+            self.statusBar().showMessage('Сначала откройте рельеф (.mpr)', 5000)
+            return
+        from water_dialog import WaterDialog
+        self._water_dialog = WaterDialog(self.viewport, self)
+        self._water_dialog.show()
 
     def _open_effects(self):
         if self.viewport.mob_doc is None:

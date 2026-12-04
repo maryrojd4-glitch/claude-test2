@@ -132,11 +132,30 @@ class TerrainMesh:
                     v_north = 1.0 - (row + 1) / mpr_parser.N_TILE
                     quads.append((corners, color, (u0, v_south, u1, v_north)))
 
+            wq = []
+            if sec.has_water:
+                for row in range(mpr_parser.N_TILE):
+                    for col in range(mpr_parser.N_TILE):
+                        m = sec.water_material[row][col]
+                        if m < 0 or m >= len(mpr.materials):
+                            continue
+                        mat = mpr.materials[m]
+                        rgb = (mat[1], mat[2], mat[3])
+                        for cy_ in (0, 1):
+                            for cx_ in (0, 1):
+                                pts = []
+                                for dx, dy in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                                    vx, vy = col * 2 + cx_ + dx, row * 2 + cy_ + dy
+                                    v = sec.water_vertices[vy][vx]
+                                    pts.append((base_x + vx, v.world_z(mpr.max_z), base_y + vy))
+                                wq.append((pts, rgb))
             entry = self.sectors_draw.get((sx, sy))
             if entry is None:
-                self.sectors_draw[(sx, sy)] = {'quads': quads, 'image': self._baked.get((sx, sy)), 'gl_tex': None}
+                self.sectors_draw[(sx, sy)] = {'quads': quads, 'image': self._baked.get((sx, sy)), 'gl_tex': None,
+                                               'water': wq}
             else:
                 entry['quads'] = quads
+                entry['water'] = wq
 
     def _ensure_gl_textures(self):
         for entry in self.sectors_draw.values():
@@ -197,16 +216,50 @@ class TerrainMesh:
 
             if has_texture:
                 gl.glDisable(gl.GL_TEXTURE_2D)
+        self._draw_water()
+
+    def _draw_water(self):
+        """Полупрозрачная поверхность воды (материал воды: цвет из записи материала)."""
+        gl.glEnable(gl.GL_BLEND)
+        gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
+        gl.glDepthMask(gl.GL_FALSE)
+        for entry in self.sectors_draw.values():
+            wq = entry.get('water')
+            if not wq:
+                continue
+            lst = entry.get('wlist')
+            if lst is None or lst[1] is not wq:
+                if lst is not None:
+                    try:
+                        gl.glDeleteLists(lst[0], 1)
+                    except Exception:
+                        pass
+                lid = gl.glGenLists(1)
+                gl.glNewList(lid, gl.GL_COMPILE)
+                gl.glBegin(gl.GL_QUADS)
+                gl.glNormal3f(0.0, 1.0, 0.0)
+                for pts, rgb in wq:
+                    gl.glColor4f(rgb[0], rgb[1], rgb[2], 0.55)
+                    for x, y, z in pts:
+                        gl.glVertex3f(x, y, z)
+                gl.glEnd()
+                gl.glEndList()
+                lst = (lid, wq)
+                entry['wlist'] = lst
+            gl.glCallList(lst[0])
+        gl.glDepthMask(gl.GL_TRUE)
+        gl.glDisable(gl.GL_BLEND)
 
     def release_lists(self):
         for entry in self.sectors_draw.values():
-            lst = entry.get('list')
-            if lst is not None:
-                try:
-                    gl.glDeleteLists(lst[0], 1)
-                except Exception:
-                    pass
-                entry['list'] = None
+            for k in ('list', 'wlist'):
+                lst = entry.get(k)
+                if lst is not None:
+                    try:
+                        gl.glDeleteLists(lst[0], 1)
+                    except Exception:
+                        pass
+                    entry[k] = None
 
     def _emit_sector(self, quads, has_texture):
         gl.glBegin(gl.GL_QUADS)
@@ -1537,7 +1590,13 @@ class Viewport(QOpenGLWidget):
     # Pick a brush (toolbar / keys), then LEFT-drag over the ground to paint;
     # Ctrl+left-drag orbits the camera while a brush is active.
 
-    BRUSH_NAMES = {'raise': 'поднять', 'lower': 'опустить', 'smooth': 'сгладить', 'flatten': 'выровнять'}
+    BRUSH_NAMES = {'raise': 'поднять', 'lower': 'опустить', 'smooth': 'сгладить', 'flatten': 'выровнять',
+                   'water': 'вода', 'unwater': 'убрать воду'}
+
+    def set_water(self, level, material):
+        """Параметры кисти «вода»: уровень (мировые единицы) и номер материала воды."""
+        self.water_level, self.water_material = float(level), int(material)
+        self.set_terrain_mode('water')
 
     def set_terrain_mode(self, mode):
         if mode is not None and self.terrain is None:
@@ -1700,6 +1759,25 @@ class Viewport(QOpenGLWidget):
             return
         x, y, h = hit
         self._hover = (x, y)
+        if self.terrain_mode == 'water':
+            lvl = getattr(self, 'water_level', None)
+            if lvl is None:
+                lvl = h + 0.3
+            touched = terrain_edit.add_water(self.terrain.mpr, x, y, self.brush_radius, lvl,
+                                             getattr(self, 'water_material', terrain_edit.water_materials(
+                                                 self.terrain.mpr)[0][0]))
+            self.terrain.rebuild(touched)
+            self._brush_touched |= touched
+            self._mpr_edited()
+            self.update()
+            return
+        if self.terrain_mode == 'unwater':
+            touched = terrain_edit.remove_water(self.terrain.mpr, x, y, self.brush_radius)
+            self.terrain.rebuild(touched)
+            self._brush_touched |= touched
+            self._mpr_edited()
+            self.update()
+            return
         touched = terrain_edit.apply_brush(
             self.terrain.mpr, x, y, self.brush_radius, self.terrain_mode,
             strength=(self.brush_strength if self.terrain_mode in ('raise', 'lower') else min(1.0, self.brush_strength)),
