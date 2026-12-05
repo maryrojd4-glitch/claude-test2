@@ -60,13 +60,14 @@ def test_items_orient_sheet(qapp, tmp_path):
     for f in ('database.res', 'figures.res', 'textures.res', 'texts.res'):
         shutil.copy(os.path.join(GAME, 'Res', f), tmp_path / 'Res' / f)
     import items_dialog
+    import items_info as I
     from PIL import Image
     from PySide6.QtGui import QImage
     d = items_dialog.ItemsDialog(tmp_path)
     d.resize(1250, 760); d.show()
 
     def snap(kind, name, rot):
-        d.kind.setCurrentIndex(kind); d.filter.setText(name); d.rot = list(rot)
+        d.kind.setCurrentIndex(kind); d.filter.setText(name); d.rot = [rot[0] + I.default_rotation(d.bid)[0], rot[1], rot[2]]
         d.list.setCurrentRow(0); d._select()
         for _ in range(6):
             qapp.processEvents()

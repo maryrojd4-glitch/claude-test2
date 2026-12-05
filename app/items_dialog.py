@@ -89,6 +89,7 @@ class ItemsDialog(QDialog):
     # ---- список --------------------------------------------------------
     def _kind(self):
         self.bid = self.kind.currentData()
+        self.rot = I.default_rotation(self.bid)
         self.rows = I.list_items(self.archive, self.bid)
         self._fill_list()
 
@@ -188,7 +189,11 @@ class ItemsDialog(QDialog):
             data = I.read_res(self.res / 'figures.res', fig)
             f = fig_parser.parse(data, fig)
             positions, normals, uvs, tris = fig_parser.flatten_mesh(f)
-            uvs = [I.item_uv(self.bid, u, v) for u, v in uvs]
+            try:
+                tsize = mmp_parser.parse(I.read_res(self.res / 'textures.res', tex)).width if tex else 256
+            except Exception:
+                tsize = 256
+            uvs = [I.item_uv(self.bid, u, v, tsize) for u, v in uvs]
             self._mesh = (positions, normals, uvs, tris, fig, tex)
             positions, normals = I.rotate_mesh(positions, normals, self.rot)
             inst = V.FigureInstance(positions, normals, tris, 0.0, 0.0, 0.0, uvs=uvs,
@@ -207,7 +212,7 @@ class ItemsDialog(QDialog):
         self._select()
 
     def _rot_reset(self):
-        self.rot = [0, 0, 0]
+        self.rot = I.default_rotation(self.bid)
         self._select()
 
     def _uv_images(self):
