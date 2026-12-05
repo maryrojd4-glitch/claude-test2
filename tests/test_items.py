@@ -46,3 +46,17 @@ def test_clone_weapon(tmp_path):
     assert any(r[0] == 'my test axe' for _i, r in I.list_items(b, 2))
     with pytest.raises(ValueError):
         I.clone_item(a, 2, idx, 'my test axe', res_dir=res)
+
+
+def test_pnt3_rle_runs_are_bytes():
+    import mmp_parser, items_info as I
+    p = os.path.join(GAME, 'Res', 'textures.res')
+    if not os.path.isfile(p):
+        pytest.skip('no game data')
+    m = mmp_parser.parse(I.read_res(p, 'ax_05.0.mmp'))
+    w, h, rgba = m.rgba_mip0()
+    assert (w, h) == (128, 128) and len(rgba) == w * h * 4
+    opaque = sum(1 for i in range(3, len(rgba), 4) if rgba[i] > 0) / (w * h)
+    assert 0.05 < opaque < 0.6          # атлас с островками, а не полосы
+    # первые 4 строки (2048 байт прогона) прозрачны
+    assert all(rgba[i] == 0 for i in range(3, 128 * 4 * 4, 4))

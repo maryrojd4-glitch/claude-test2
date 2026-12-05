@@ -181,12 +181,16 @@ def _decode_dxt(data, w, h, fmt):
     return bytes(out)
 
 
-def _unpack_pnt3(src, npix):
-    """PNT3 = ARGB8 with run-length packing of transparent pixels (algorithm from the game-format write-up):
-    the stream is 32-bit words; a word that is 0 or > 1000000 is a literal pixel; any other word v is a run: the
-    literal pixels collected since the previous run are emitted, followed by v zero pixels. Result: npix ARGB8 pixels
-    (cut / padded with zeros to the exact size)."""
-    n = len(src) // 4
+def _unpack_pnt3(src, npix, comp_size=None):
+    """PNT3 = ARGB8 with run-length packing of transparent pixels (engine source: ce_mmpfile_decompress_pnt3).
+    The header's mipmap_count field holds the stored size in bytes; when it is not smaller than the raw size
+    (w*h*4) the data is plain ARGB8. Otherwise the stream is 32-bit words: a word that is 0 or > 1000000 is a
+    literal pixel; any other word v is a run: the literals collected since the previous run are emitted, then
+    v BYTES of zeros (v/4 transparent pixels). Trailing literals are emitted at the end."""
+    raw = npix * 4
+    if comp_size is None or comp_size >= raw:
+        return bytes(src[:raw]).ljust(raw, b'\0')
+    n = min(comp_size, len(src)) // 4
     words = struct.unpack_from('<%dI' % n, src, 0)
     out = []
     lit = []
@@ -195,9 +199,7 @@ def _unpack_pnt3(src, npix):
             lit.append(v)
         else:
             out.extend(lit); lit = []
-            out.extend([0] * v)
-        if len(out) >= npix:
-            break
+            out.extend([0] * (v // 4))
     out.extend(lit)
     out = out[:npix] + [0] * max(0, npix - len(out))
     return struct.pack('<%dI' % npix, *out)
@@ -235,7 +237,7 @@ def parse(data):
         mip0_size = 0
 
     if mmp.format == FORMAT_PNT3:
-        mmp.texels = _unpack_pnt3(data[pixel_start:], mmp.width * mmp.height)
+        mmp.texels = _unpack_pnt3(data[pixel_start:], mmp.width * mmp.height, mmp.mipmap_count)
         return mmp
     mmp.texels = data[pixel_start:pixel_start + mip0_size]
     return mmp

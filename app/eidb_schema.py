@@ -306,6 +306,8 @@ def _f32(v):
     for prec in range(1, 10):
         t = '%.*g' % (prec, v)
         if struct.pack('<f', float(t)) == target:
+            if 'e+' in t and float(t).is_integer():
+                t = '%d' % float(t)
             return t
     return '%.9g' % v
 
