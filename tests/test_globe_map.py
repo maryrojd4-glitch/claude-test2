@@ -31,3 +31,19 @@ def test_roundtrip_and_border(tmp_path):
     assert back.tobytes() == q
     assert back.getpixel((350, 300))[0] > 200
     assert I.read_res(res, 'gipatmapg.mmp')                # соседние записи на месте
+
+
+def test_points_and_affine():
+    import globe_map as G, briefing_zone
+    p = os.path.join(GAME, 'Res', 'texts.res')
+    if not os.path.isfile(p):
+        pytest.skip('no game data')
+    pts = G.parse_points(briefing_zone._text_of(p, 'map.txt'), 'gipat')
+    names = {x[0] for x in pts}
+    assert 'зона gz1g' in names and 'квест q0g' in names and len(pts) > 50
+    aff = G.solve_affine([((-2.37, 0.12), (65, 230)), ((-0.617, -0.214), (200, 260))])
+    px, py = G.to_pixel(aff, -1.0, 0.0)
+    x, y = G.to_world(aff, px, py)
+    assert abs(x + 1.0) < 1e-9 and abs(y) < 1e-9
+    with pytest.raises(ValueError):
+        G.solve_affine([((1, 2), (5, 6)), ((1, 3), (7, 9))])

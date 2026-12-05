@@ -81,3 +81,45 @@ def save(res_path, island, img):
     name = tex_names(island)[0]
     original = items_info.read_res(res_path, name + '.mmp')
     new_object._rewrite_res(str(res_path), str(res_path), {name + '.mmp': build_mmp(original, img)})
+
+
+def parse_points(map_txt, island):
+    """Опорные точки острова из map.txt: [(метка, x, y, z)] — зоны с ненулевой '#position' и '#quest'."""
+    import re
+    sfx = {'gipat': 'g', 'ingos': 'k', 'suslanger': 'h'}[island]
+    out = []
+    for m in re.finditer(r'(?m)^#zone\s+(\S+)\s+%s\s+(game|brief|edge)[\s\S]*?#position\s*\n\s*(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)' % island, map_txt):
+        x, y, z = float(m.group(3)), float(m.group(4)), float(m.group(5))
+        if (x, y, z) != (0, 0, 0):
+            out.append(('зона ' + m.group(1), x, y, z))
+    for m in re.finditer(r'(?m)^#quest\s+(\S+)\s*\n\s*(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)', map_txt):
+        if m.group(1).endswith(sfx):
+            out.append(('квест ' + m.group(1), float(m.group(2)), float(m.group(3)), float(m.group(4))))
+    return out
+
+
+def solve_affine(refs):
+    """refs: [((x, y), (px, py))] — минимум 2. Возвращает (ax, bx, ay, by): px = ax*x + bx, py = ay*y + by
+    (метод наименьших квадратов по каждой оси отдельно, оси не смешиваются)."""
+    def fit(pairs):
+        n = len(pairs)
+        sx = sum(a for a, _ in pairs); sy = sum(b for _, b in pairs)
+        sxx = sum(a * a for a, _ in pairs); sxy = sum(a * b for a, b in pairs)
+        den = n * sxx - sx * sx
+        if abs(den) < 1e-9:
+            raise ValueError('опорные точки совпадают по одной из осей')
+        a = (n * sxy - sx * sy) / den
+        return a, (sy - a * sx) / n
+    ax, bx = fit([(r[0][0], r[1][0]) for r in refs])
+    ay, by = fit([(r[0][1], r[1][1]) for r in refs])
+    return ax, bx, ay, by
+
+
+def to_pixel(aff, x, y):
+    return aff[0] * x + aff[1], aff[2] * y + aff[3]
+
+
+def to_world(aff, px, py):
+    if abs(aff[0]) < 1e-9 or abs(aff[2]) < 1e-9:
+        raise ValueError('вырожденная привязка')
+    return (px - aff[1]) / aff[0], (py - aff[3]) / aff[2]
