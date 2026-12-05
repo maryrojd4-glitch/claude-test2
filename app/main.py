@@ -143,6 +143,9 @@ class MainWindow(QMainWindow):
         save_as_action.triggered.connect(self._save_mob_as)
         bar.addAction(save_as_action)
         bar.addSeparator()
+        catalog_action = QAction('Зоны: подземелье и глобус...', self)
+        catalog_action.triggered.connect(self._open_catalog)
+        bar.addAction(catalog_action)
         items_action = QAction('Предметы...', self)
         items_action.triggered.connect(self._open_items)
         bar.addAction(items_action)
@@ -377,6 +380,14 @@ class MainWindow(QMainWindow):
         from tile_dialog import TileDialog
         self._tile_dialog = TileDialog(self.viewport, self)
         self._tile_dialog.show()
+
+    def _open_catalog(self):
+        if self.viewport.mob_doc is None:
+            self.statusBar().showMessage('Сначала откройте любой .mob из папки игры (Maps)', 5000)
+            return
+        from catalog_dialog import CatalogDialog
+        self._catalog_dialog = CatalogDialog(self.viewport.mob_doc.path, self)
+        self._catalog_dialog.show()
 
     def _open_items(self):
         if self.viewport.mob_doc is None:
