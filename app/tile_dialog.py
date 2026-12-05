@@ -62,6 +62,8 @@ class TileDialog(QDialog):
         go.clicked.connect(self._go); lay.addWidget(go)
         pick = QPushButton('Взять плитку с карты кликом')
         pick.clicked.connect(self._pick); lay.addWidget(pick)
+        tr = QPushButton('Перенести текстуру из другой зоны…')
+        tr.clicked.connect(self._transfer); lay.addWidget(tr)
         self.status = QLabel(''); self.status.setWordWrap(True); lay.addWidget(self.status)
         note = QLabel('Тип плитки (лава, болото…) задан таблицей карты: у каждой из %d подплиток он свой. Рисунок '
                       'и тип меняются вместе. Что игра делает на лаве/болоте (урон, проходимость), не проверялось. '
@@ -86,6 +88,26 @@ class TileDialog(QDialog):
             self.grid.addItem(it)
         if self.grid.count():
             self.grid.setCurrentRow(0)
+
+    def _transfer(self):
+        from transfer_dialog import TransferDialog
+        self._tr = TransferDialog(self.vp, self)
+        self._tr.finished.connect(self._refresh_after_transfer)
+        self._tr.show()
+
+    def _refresh_after_transfer(self, *_):
+        self.sources = self.vp.terrain.sources
+        self.tex.blockSignals(True)
+        self.tex.clear()
+        for i in range(self.mpr.n_texture):
+            self.tex.addItem('текстура %d  (%s%03d.mmp)' % (i, self.mpr.zone_name, i), i)
+        self.tex.blockSignals(False)
+        self.kind.blockSignals(True)
+        self.kind.clear(); self.kind.addItem('все типы', -1)
+        for t in sorted(set(self.mpr.tile_types)):
+            self.kind.addItem('%s (%d)' % (_name(t), t), t)
+        self.kind.blockSignals(False)
+        self._fill()
 
     def _go(self):
         it = self.grid.currentItem()

@@ -48,3 +48,41 @@ def test_tile_brush(qapp):
     shot('lava')
     d.grab().save(os.path.join(SHOTS, 'tile_dialog.png'))
     assert touched
+
+
+def test_transfer_then_paint(qapp, tmp_path):
+    import shutil
+    for f in ('Maps/zone10.mpr', 'Maps/zone20.mpr', 'Res/textures.res'):
+        if not os.path.isfile(os.path.join(GAME, f)):
+            pytest.skip('no game data')
+    (tmp_path / 'Maps').mkdir(); (tmp_path / 'Res').mkdir()
+    for f in ('Maps/zone10.mpr', 'Maps/zone20.mpr', 'Res/textures.res'):
+        shutil.copy(os.path.join(GAME, f), tmp_path / f)
+    import viewport, terrain_edit, tile_dialog, transfer_dialog
+    v = viewport.Viewport(); v.resize(1000, 700); v.show()
+    v.load_mpr(str(tmp_path / 'Maps/zone20.mpr'))
+    mpr = v.terrain.mpr
+    n0 = mpr.n_texture
+    d = tile_dialog.TileDialog(v)
+    t = transfer_dialog.TransferDialog(v, d)
+    t.zone.setCurrentIndex(t.zone.findText('zone10'))
+    t._load_src()
+    t.tex.setCurrentIndex(0)
+    t._go()
+    assert mpr.n_texture == n0 + 1, t.status.text()
+    assert len(v.terrain.sources) == n0 + 1
+    d.tex.setCurrentIndex(d.tex.findData(n0))
+    d.kind.setCurrentIndex(d.kind.findData(13))
+    assert d.grid.count() == 3
+    d.grid.setCurrentRow(1); d._go()
+    x, y = mpr.world_w / 2.0, mpr.world_h / 2.0
+    tex, idx, rot = v.paint_tile_spec
+    assert tex == n0
+    v.target = [x, v.terrain.height_at_world(x, y), y]
+    v.distance, v.pitch, v.yaw = 40, 45, 30
+    v._paint_at(v.rect().center())
+    for _ in range(6):
+        qapp.processEvents()
+    v.grabFramebuffer().save(os.path.join(SHOTS, 'tile_transfer.png'))
+    t.grab().save(os.path.join(SHOTS, 'tile_transfer_dialog.png'))
+    assert any(tl.texture == n0 for s in mpr.sectors.values() for r in s.land_tiles for tl in r)

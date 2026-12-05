@@ -1615,6 +1615,26 @@ class Viewport(QOpenGLWidget):
     BRUSH_NAMES = {'raise': 'поднять', 'lower': 'опустить', 'smooth': 'сгладить', 'flatten': 'выровнять',
                    'water': 'вода', 'unwater': 'убрать воду', 'paint': 'плитки'}
 
+    def reload_ground_textures(self):
+        """После переноса текстуры: перечитать исходные текстуры земли и перепечь все сектора."""
+        t = self.terrain
+        if t is None or not self.mpr_path:
+            return
+        res_path = self._find_textures_res(Path(self.mpr_path))
+        if not res_path or t.mpr.n_texture == 0:
+            return
+        self.close_object_textures()
+        try:
+            with ResFile(str(res_path)) as res:
+                t.sources = terrain_texture._load_source_textures(res, t.mpr.zone_name, t.mpr.n_texture)
+        finally:
+            self.reopen_object_textures()
+        for k in t.mpr.sectors:
+            t.set_image(k, terrain_texture.bake_sector(t.sources, t.mpr, k))
+        t.rebuild(set(t.mpr.sectors))
+        self._mpr_edited()
+        self.update()
+
     def set_paint(self, texture, index, rotation=0):
         """Параметры кисти «плитки»: текстура (файл <зона>NNN.mmp), номер плитки 0–63 в ней, поворот."""
         self.paint_tile_spec = (int(texture), int(index), int(rotation))
