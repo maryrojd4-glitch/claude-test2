@@ -143,6 +143,9 @@ class MainWindow(QMainWindow):
         save_as_action.triggered.connect(self._save_mob_as)
         bar.addAction(save_as_action)
         bar.addSeparator()
+        items_action = QAction('Предметы...', self)
+        items_action.triggered.connect(self._open_items)
+        bar.addAction(items_action)
         db_action = QAction('База данных (database.res)...', self)
         db_action.triggered.connect(self._open_db)
         bar.addAction(db_action)
@@ -374,6 +377,19 @@ class MainWindow(QMainWindow):
         from tile_dialog import TileDialog
         self._tile_dialog = TileDialog(self.viewport, self)
         self._tile_dialog.show()
+
+    def _open_items(self):
+        if self.viewport.mob_doc is None:
+            self.statusBar().showMessage('Сначала откройте любой .mob из папки игры (Maps)', 5000)
+            return
+        from items_dialog import ItemsDialog
+        game = Path(self.viewport.mob_doc.path).parent.parent
+        try:
+            self._items_dialog = ItemsDialog(game, self)
+        except Exception as ex:
+            self.statusBar().showMessage('Предметы: %s' % ex, 8000)
+            return
+        self._items_dialog.show()
 
     def _open_effects(self):
         if self.viewport.mob_doc is None:
