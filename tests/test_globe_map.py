@@ -26,5 +26,8 @@ def test_roundtrip_and_border(tmp_path):
     G.save(res, 'gipat', new)
     assert (tmp_path / 'textures.res.bak').exists()
     back, _ = G.load(res, 'gipatmap')
-    assert back.tobytes() == new.tobytes()
+    # запись квантует цвет до 5 бит, поэтому сравниваем с тем, что даёт упаковка
+    q = mmp_parser.parse(G.build_mmp(orig, new)).rgba_mip0()[2]
+    assert back.tobytes() == q
+    assert back.getpixel((350, 300))[0] > 200
     assert I.read_res(res, 'gipatmapg.mmp')                # соседние записи на месте
