@@ -4,11 +4,14 @@ from pathlib import Path
 
 from PIL import Image
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
                                QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout)
+                               QTableWidgetItem, QVBoxLayout, QScrollArea)
 
 import db_store
+import mmp_parser
+from PIL import ImageDraw
 import eidb_schema as S
 import fig_parser
 import items_info as I
@@ -32,6 +35,8 @@ class ItemsDialog(QDialog):
         self.rows = []
         self._filling = False
         self.figure = None
+        self.rot = [0, 0, 0]
+        self._mesh = None
 
         lay = QHBoxLayout(self)
         left = QVBoxLayout()
@@ -62,6 +67,12 @@ class ItemsDialog(QDialog):
                          ('Заменить текстуру (PNG)…', self._replace_texture)):
             b = QPushButton(text); b.clicked.connect(fn); row.addWidget(b)
         mid.addLayout(row)
+        rrow = QHBoxLayout()
+        for text, fn in (('↻ X 90°', lambda: self._rotate(0)), ('↻ Y 90°', lambda: self._rotate(1)),
+                         ('↻ Z 90°', lambda: self._rotate(2)), ('Сбросить поворот', self._rot_reset),
+                         ('Показать UV…', self._show_uv)):
+            b = QPushButton(text); b.clicked.connect(fn); rrow.addWidget(b)
+        mid.addLayout(rrow)
         row2 = QHBoxLayout()
         b = QPushButton('Сохранить базу (database.res)'); b.clicked.connect(self._save); row2.addWidget(b)
         self.status = QLabel(''); self.status.setWordWrap(True); row2.addWidget(self.status, 1)
@@ -177,6 +188,9 @@ class ItemsDialog(QDialog):
             data = I.read_res(self.res / 'figures.res', fig)
             f = fig_parser.parse(data, fig)
             positions, normals, uvs, tris = fig_parser.flatten_mesh(f)
+            uvs = [I.item_uv(self.bid, u, v) for u, v in uvs]
+            self._mesh = (positions, normals, uvs, tris, fig, tex)
+            positions, normals = I.rotate_mesh(positions, normals, self.rot)
             inst = V.FigureInstance(positions, normals, tris, 0.0, 0.0, 0.0, uvs=uvs,
                                     texture_name=tex[:-4] if tex else '', texture_library=self.lib)
             self.view.figures.append(inst)
@@ -187,6 +201,67 @@ class ItemsDialog(QDialog):
         except Exception as ex:
             self.status.setText('Модель не показана: %s' % ex)
         self.view.update()
+
+    def _rotate(self, axis):
+        self.rot[axis] = (self.rot[axis] + 90) % 360
+        self._select()
+
+    def _rot_reset(self):
+        self.rot = [0, 0, 0]
+        self._select()
+
+    def _uv_images(self):
+        """(PIL-картинка текстуры на фоне, список треугольников в долях листа) для текущего предмета."""
+        if self._mesh is None:
+            return None, None
+        _p, _n, uvs, tris, fig, tex = self._mesh
+        m = mmp_parser.parse(I.read_res(self.res / 'textures.res', tex))
+        w, h, raw = m.rgba_mip0()
+        return Image.frombytes('RGBA', (w, h), raw), [[uvs[i] for i in t] for t in tris]
+
+    def _show_uv(self):
+        base, tris = self._uv_images()
+        if base is None:
+            self.status.setText('У этого предмета нет модели.'); return
+        w, h = base.size
+        scale = max(2, 640 // max(w, h))
+        bg = Image.new('RGBA', base.size, (255, 0, 255, 255))
+        bg.alpha_composite(base)
+        im = bg.resize((w * scale, h * scale), Image.NEAREST)
+        dr = ImageDraw.Draw(im)
+        for t in tris:
+            dr.polygon([(u * w * scale, v * h * scale) for u, v in t], outline=(0, 255, 0))
+        q = QImage(im.convert('RGBA').tobytes(), im.width, im.height, im.width * 4, QImage.Format_RGBA8888).copy()
+        dlg = QDialog(self)
+        dlg.setWindowTitle('Раскладка UV: %s' % self._mesh[5])
+        lay = QVBoxLayout(dlg)
+        lab = QLabel(); lab.setPixmap(QPixmap.fromImage(q))
+        sa = QScrollArea(); sa.setWidget(lab); lay.addWidget(sa)
+        lay.addWidget(QLabel('Розовое — прозрачные места листа, зелёные линии — где на листе лежат треугольники модели. '
+                             'Рисуйте внутри этих островков. Размер листа %dx%d.' % (w, h)))
+        row = QHBoxLayout()
+        b1 = QPushButton('Сохранить текстуру как PNG…'); b1.clicked.connect(lambda: self._save_png(base, False))
+        b2 = QPushButton('Сохранить шаблон с линиями UV…'); b2.clicked.connect(lambda: self._save_png(base, True, tris))
+        row.addWidget(b1); row.addWidget(b2); lay.addLayout(row)
+        dlg.resize(700, 760)
+        self._uv_dlg = dlg
+        dlg.show()
+
+    def _save_png(self, base, lines, tris=None):
+        path, _ = QFileDialog.getSaveFileName(self, 'Сохранить PNG', '', 'PNG (*.png)')
+        if not path:
+            return
+        im = base.copy()
+        if lines:
+            w, h = im.size
+            s = 4
+            big = im.resize((w * s, h * s), Image.NEAREST)
+            d = ImageDraw.Draw(big)
+            for t in tris:
+                d.polygon([(u * w * s, v * h * s) for u, v in t], outline=(0, 255, 0, 255))
+            im = big
+        im.save(path)
+        self.status.setText('Сохранено: %s' % path)
 
     # ---- действия -----------------------------------------------------------
     def _changed(self):

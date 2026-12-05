@@ -49,3 +49,43 @@ def test_items_dialog(qapp, tmp_path):
         qapp.processEvents()
     d.grab().save(os.path.join(SHOTS, 'items_new.png'))
     assert 'ax_06' in d.info.text()
+
+
+def test_items_orient_sheet(qapp, tmp_path):
+    """Контактный лист: оружие с поправкой UV и доспехи при поворотах 0/90/180/270 по X (для выбора ориентации)."""
+    for f in ('database.res', 'figures.res', 'textures.res', 'texts.res'):
+        if not os.path.isfile(os.path.join(GAME, 'Res', f)):
+            pytest.skip('no game data')
+    (tmp_path / 'Res').mkdir()
+    for f in ('database.res', 'figures.res', 'textures.res', 'texts.res'):
+        shutil.copy(os.path.join(GAME, 'Res', f), tmp_path / 'Res' / f)
+    import items_dialog
+    from PIL import Image
+    from PySide6.QtGui import QImage
+    d = items_dialog.ItemsDialog(tmp_path)
+    d.resize(1250, 760); d.show()
+
+    def snap(kind, name, rot):
+        d.kind.setCurrentIndex(kind); d.filter.setText(name); d.rot = list(rot)
+        d.list.setCurrentRow(0); d._select()
+        for _ in range(6):
+            qapp.processEvents()
+        q = d.view.grabFramebuffer().scaledToWidth(300)
+        q = q.convertToFormat(QImage.Format_RGBA8888)
+        return Image.frombytes('RGBA', (q.width(), q.height()), bytes(q.constBits())[:q.width() * q.height() * 4])
+    rows = []
+    for kind, name in ((0, 'crystal axe'), (0, 'stone sword'), (1, 'gipat low plate'), (1, 'kania medium helm'),
+                       (1, 'kania medium boots')):
+        row = [snap(kind, name, (a, 0, 0)) for a in (0, 90, 180, 270)] if kind == 1 else [snap(kind, name, (0, 0, 0))]
+        rows.append(row)
+    W = 300 * 4; H = sum(r[0].height for r in rows)
+    sheet = Image.new('RGBA', (W, H)); y = 0
+    for r in rows:
+        for i, im in enumerate(r):
+            sheet.paste(im, (i * 300, y))
+        y += r[0].height
+    sheet.save(os.path.join(SHOTS, 'items_orient.png'))
+    d.kind.setCurrentIndex(0); d.filter.setText('stone sword'); d.rot = [0, 0, 0]
+    d.list.setCurrentRow(0); d._select()
+    base, tris = d._uv_images()
+    assert base is not None and tris

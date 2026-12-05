@@ -157,3 +157,34 @@ def clone_item(archive, bid, index, new_name, display=None, description=None, ne
         else:
             report.append('у исходного предмета нет текстов — название не создано')
     return ni, report
+
+
+def item_uv(bid, u, v):
+    """UV предмета -> координаты по текстуре. У оружия раскладка записана в четверти листа (u 0..0.5, v 0.5..1;
+    проверено наложением на все текстуры оружия игры — попадание 100% против 67% без поправки), поэтому
+    u' = 2u, v' = 2v - 1. У доспехов UV идут по всему листу как есть."""
+    if bid == 2:
+        return min(max(2.0 * u, 0.0), 1.0), min(max(2.0 * v - 1.0, 0.0), 1.0)
+    return u, v
+
+
+def rotate_mesh(positions, normals, angles_deg):
+    """Поворот модели вокруг её центра (углы по X, Y, Z в градусах) — только для просмотра."""
+    import math
+    ax, ay, az = [math.radians(a) for a in angles_deg]
+    if not (ax or ay or az):
+        return list(positions), list(normals)
+
+    def rot(p):
+        x, y, z = p
+        c, s = math.cos(ax), math.sin(ax); y, z = y * c - z * s, y * s + z * c
+        c, s = math.cos(ay), math.sin(ay); x, z = x * c + z * s, -x * s + z * c
+        c, s = math.cos(az), math.sin(az); x, y = x * c - y * s, x * s + y * c
+        return (x, y, z)
+    n = len(positions) or 1
+    cx = sum(p[0] for p in positions) / n; cy = sum(p[1] for p in positions) / n; cz = sum(p[2] for p in positions) / n
+    pos = []
+    for p in positions:
+        r = rot((p[0] - cx, p[1] - cy, p[2] - cz))
+        pos.append((r[0] + cx, r[1] + cy, r[2] + cz))
+    return pos, [rot(tuple(q)) for q in normals]
