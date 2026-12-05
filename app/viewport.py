@@ -58,6 +58,7 @@ class TerrainMesh:
         # per sector: {'quads': [(corners, u0,v0,u1,v1), ...], 'image': PIL.Image or None, 'gl_tex': int or None}
         self.sectors_draw = {}
         self._baked = baked_textures or {}
+        self.sources = None   # исходные текстуры земли (для перекраски плиток)
         self._build()
 
     def _height_at(self, wx, wy):
@@ -115,7 +116,7 @@ class TerrainMesh:
             for row in range(mpr_parser.N_TILE):
                 for col in range(mpr_parser.N_TILE):
                     tile = sec.land_tiles[row][col]
-                    ttype = mpr.tile_types[tile.index] if tile.index < len(mpr.tile_types) else 0
+                    ttype = terrain_edit.tile_type(mpr, tile.texture, tile.index)
                     color = mpr_parser.TILE_TYPE_COLORS[ttype % len(mpr_parser.TILE_TYPE_COLORS)]
 
                     # one land tile = a 2x2 vertex quad = 2x2 world units
@@ -157,7 +158,25 @@ class TerrainMesh:
                 entry['quads'] = quads
                 entry['water'] = wq
 
+    def set_image(self, key, img):
+        """Подменяет запечённую текстуру сектора (после перекраски плиток)."""
+        entry = self.sectors_draw.get(key)
+        if entry is None:
+            return
+        entry['image'] = img
+        self._baked[key] = img
+        if entry.get('gl_tex') is not None:
+            entry['free_tex'] = entry['gl_tex']
+            entry['gl_tex'] = None
+
     def _ensure_gl_textures(self):
+        for entry in self.sectors_draw.values():
+            old = entry.pop('free_tex', None)
+            if old is not None:
+                try:
+                    gl.glDeleteTextures([old])
+                except Exception:
+                    pass
         for entry in self.sectors_draw.values():
             if entry['gl_tex'] is None and entry['image'] is not None:
                 img = entry['image']
@@ -771,18 +790,21 @@ class Viewport(QOpenGLWidget):
         mpr = mpr_parser.parse(source_path or path)
 
         baked = {}
+        sources = None
         texture_note = 'без текстур земли (textures.res не найден рядом)'
         res_path = textures_res_path or self._find_textures_res(path)
         if res_path and mpr.n_texture > 0:
             try:
                 with ResFile(str(res_path)) as res:
-                    baked = terrain_texture.bake_sector_textures(res, mpr)
+                    sources = terrain_texture._load_source_textures(res, mpr.zone_name, mpr.n_texture)
+                    baked = terrain_texture.bake_sector_textures(res, mpr, sources=sources)
                 texture_note = 'с настоящими текстурами земли из %s' % res_path.name
             except Exception as ex:
                 texture_note = 'ошибка загрузки текстур (%s), показан цвет по типу поверхности' % ex
 
         self._release_gl_lists(terrain_too=True)
         self.terrain = TerrainMesh(mpr, baked)
+        self.terrain.sources = sources
         self.mpr_path = str(path)
         self.mpr_dirty = bool(source_path and str(source_path) != str(path))
         self.terrain_mode = None
@@ -1591,7 +1613,12 @@ class Viewport(QOpenGLWidget):
     # Ctrl+left-drag orbits the camera while a brush is active.
 
     BRUSH_NAMES = {'raise': 'поднять', 'lower': 'опустить', 'smooth': 'сгладить', 'flatten': 'выровнять',
-                   'water': 'вода', 'unwater': 'убрать воду'}
+                   'water': 'вода', 'unwater': 'убрать воду', 'paint': 'плитки'}
+
+    def set_paint(self, texture, index, rotation=0):
+        """Параметры кисти «плитки»: текстура (файл <зона>NNN.mmp), номер плитки 0–63 в ней, поворот."""
+        self.paint_tile_spec = (int(texture), int(index), int(rotation))
+        self.set_terrain_mode('paint')
 
     def set_water(self, level, material):
         """Параметры кисти «вода»: уровень (мировые единицы) и номер материала воды."""
@@ -1766,6 +1793,18 @@ class Viewport(QOpenGLWidget):
             touched = terrain_edit.add_water(self.terrain.mpr, x, y, self.brush_radius, lvl,
                                              getattr(self, 'water_material', terrain_edit.water_materials(
                                                  self.terrain.mpr)[0][0]))
+            self.terrain.rebuild(touched)
+            self._brush_touched |= touched
+            self._mpr_edited()
+            self.update()
+            return
+        if self.terrain_mode == 'paint':
+            tex, idx, rot = getattr(self, 'paint_tile_spec', (0, 0, 0))
+            mpr = self.terrain.mpr
+            touched = terrain_edit.paint_tiles(mpr, x, y, self.brush_radius, tex, idx, rot)
+            if self.terrain.sources:
+                for k in touched:
+                    self.terrain.set_image(k, terrain_texture.bake_sector(self.terrain.sources, mpr, k))
             self.terrain.rebuild(touched)
             self._brush_touched |= touched
             self._mpr_edited()

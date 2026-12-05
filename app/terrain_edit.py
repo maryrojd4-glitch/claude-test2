@@ -139,6 +139,30 @@ def paint_tile(mpr, wx, wy, texture, index, rotation=0):
     return (sx, sy)
 
 
+def tile_type(mpr, texture, index):
+    """Тип поверхности плитки (0 Grass … 13 Lava, 14 Swamp): таблица идёт блоками по 64 на текстуру."""
+    i = int(texture) * 64 + int(index)
+    return mpr.tile_types[i] if 0 <= i < len(mpr.tile_types) else 0
+
+
+def paint_tiles(mpr, cx, cy, radius, texture, index, rotation=0):
+    """Красит все плитки 2×2, центр которых попал в круг кисти. Возвращает множество секторов."""
+    touched = set()
+    r = max(radius, 1.0)
+    x = int((cx - r) // 2) * 2
+    while x <= cx + r:
+        y = int((cy - r) // 2) * 2
+        while y <= cy + r:
+            px, py = x + 1.0, y + 1.0
+            if (px - cx) ** 2 + (py - cy) ** 2 <= r * r + 2.0 and px >= 0 and py >= 0:
+                k = paint_tile(mpr, px, py, texture, index, rotation)
+                if k:
+                    touched.add(k)
+            y += 2
+        x += 2
+    return touched
+
+
 def _tile_class():
     return P.Tile
 

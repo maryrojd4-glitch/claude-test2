@@ -33,40 +33,37 @@ def _load_source_textures(res, zone_name, n_texture):
     return images
 
 
-def bake_sector_textures(res, mpr: mpr_parser.MprFile, tile_px=None):
+def bake_sector(sources, mpr, key, tile_px=None):
+    """One baked ground-texture composite for sector `key` (sources = list of PIL images)."""
+    tile_px = tile_px or mpr.tile_size or 64
+    side = tile_px * mpr_parser.N_TILE
+    sector = mpr.sectors[key]
+    composite = Image.new('RGBA', (side, side))
+    for row in range(mpr_parser.N_TILE):
+        for col in range(mpr_parser.N_TILE):
+            tile = sector.land_tiles[row][col]
+            src = sources[tile.texture % len(sources)]
+            sub_w = src.width // 8
+            sub_h = src.height // 8
+            u = tile.index % 8
+            v = 7 - (tile.index // 8)
+            patch = src.crop((u * sub_w, v * sub_h, (u + 1) * sub_w, (v + 1) * sub_h))
+            if patch.size != (tile_px, tile_px):
+                patch = patch.resize((tile_px, tile_px), Image.BILINEAR)
+            if tile.rotation:
+                patch = patch.rotate(-90 * tile.rotation)
+            # row 0 = south-most tile row; image row 0 = north edge
+            composite.paste(patch, (col * tile_px, (mpr_parser.N_TILE - 1 - row) * tile_px))
+    return composite
+
+
+def bake_sector_textures(res, mpr: mpr_parser.MprFile, tile_px=None, sources=None):
     """
     Returns dict (sx, sy) -> PIL.Image, one baked ground-texture composite
     per sector (16x16 tiles at `tile_px` pixels each).
     """
     if mpr.n_texture == 0:
         return {}
-
-    sources = _load_source_textures(res, mpr.zone_name, mpr.n_texture)
-    tile_px = tile_px or mpr.tile_size or 64
-    side = tile_px * mpr_parser.N_TILE  # 16 tiles per sector side
-
-    baked = {}
-    for (sx, sy), sector in mpr.sectors.items():
-        composite = Image.new('RGBA', (side, side))
-        for row in range(mpr_parser.N_TILE):
-            for col in range(mpr_parser.N_TILE):
-                tile = sector.land_tiles[row][col]
-                src = sources[tile.texture % len(sources)]
-                sub_w = src.width // 8
-                sub_h = src.height // 8
-                u = tile.index % 8
-                v = 7 - (tile.index // 8)
-                box = (u * sub_w, v * sub_h, (u + 1) * sub_w, (v + 1) * sub_h)
-                patch = src.crop(box)
-                if patch.size != (tile_px, tile_px):
-                    patch = patch.resize((tile_px, tile_px), Image.BILINEAR)
-                if tile.rotation:
-                    patch = patch.rotate(-90 * tile.rotation)
-                # row 0 in land_tiles is the south-most tile row (matches
-                # the quad winding used in viewport.TerrainMesh); paste
-                # top-down so image row 0 = north edge of the sector
-                px = col * tile_px
-                py = (mpr_parser.N_TILE - 1 - row) * tile_px
-                composite.paste(patch, (px, py))
-        baked[(sx, sy)] = composite
-    return baked
+    if sources is None:
+        sources = _load_source_textures(res, mpr.zone_name, mpr.n_texture)
+    return {key: bake_sector(sources, mpr, key, tile_px) for key in mpr.sectors}

@@ -123,6 +123,9 @@ class MainWindow(QMainWindow):
         water_action = QAction('Кисть: вода...', self)
         water_action.triggered.connect(self._open_water)
         bar.addAction(water_action)
+        tile_action = QAction('Кисть: плитки...', self)
+        tile_action.triggered.connect(self._open_tiles)
+        bar.addAction(tile_action)
         unwater_action = QAction('Кисть: убрать воду', self)
         unwater_action.triggered.connect(lambda: self.viewport.set_terrain_mode('unwater'))
         bar.addAction(unwater_action)
@@ -363,6 +366,14 @@ class MainWindow(QMainWindow):
         from water_dialog import WaterDialog
         self._water_dialog = WaterDialog(self.viewport, self)
         self._water_dialog.show()
+
+    def _open_tiles(self):
+        if self.viewport.terrain is None:
+            self.statusBar().showMessage('Сначала откройте рельеф (.mpr)', 5000)
+            return
+        from tile_dialog import TileDialog
+        self._tile_dialog = TileDialog(self.viewport, self)
+        self._tile_dialog.show()
 
     def _open_effects(self):
         if self.viewport.mob_doc is None:

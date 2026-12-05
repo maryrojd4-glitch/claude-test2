@@ -32,7 +32,7 @@ jobs:
           ls -la hut_src
       - name: Build and render
         run: |
-          xvfb-run -a -s "-screen 0 1280x800x24" python -m pytest tests/test_new_hut.py tests/test_door_morph.py tests/test_water_render.py -v -s 2>&1 | tee test_log_hut.txt
+          xvfb-run -a -s "-screen 0 1280x800x24" python -m pytest tests/test_new_hut.py tests/test_door_morph.py tests/test_water_render.py tests/test_tile_render.py -v -s 2>&1 | tee test_log_hut.txt
       - name: Package
         run: |
           python tools/add_hut.py game_data hut_out hut_src
