@@ -209,13 +209,37 @@ def read_obj_groups(obj_path):
     return out
 
 
+def fix_header_bounds(data):
+    """Заголовок FIG8: центр, min, max (относительно центра), радиус по каждому из 8 морфов.
+
+    В играх: center = середина ограничивающей коробки, min = -полуразмер, max = +полуразмер,
+    radius = длина вектора полуразмера (проверено на деревьях, дверях и домах игры). Экспортёр
+    писал min/max как абсолютные координаты -- рамки столкновений и выбора курсором
+    сдвигались на center (дверь-рычаг не получала курсор)."""
+    import struct
+    fig = fig_parser.parse(data)
+    out = bytearray(data)
+    base = 4 + 9 * 4
+    for i in range(8):
+        vs = fig.verts[i] or fig.verts[0]
+        lo = [min(v[k] for v in vs) for k in range(3)]
+        hi = [max(v[k] for v in vs) for k in range(3)]
+        c = [(lo[k] + hi[k]) / 2 for k in range(3)]
+        h = [(hi[k] - lo[k]) / 2 for k in range(3)]
+        struct.pack_into('<3f', out, base + i * 12, *c)
+        struct.pack_into('<3f', out, base + 96 + i * 12, *[-v for v in h])
+        struct.pack_into('<3f', out, base + 192 + i * 12, *h)
+        struct.pack_into('<f', out, base + 288 + i * 4, (h[0] ** 2 + h[1] ** 2 + h[2] ** 2) ** 0.5)
+    return bytes(out)
+
+
 def _fig_bytes(fig, category):
     fd, tmp = tempfile.mkstemp(suffix='.fig')
     os.close(fd)
     try:
         fig.export_fig(tmp, category_name=category)
         with open(tmp, 'rb') as f:
-            return f.read()
+            return fix_header_bounds(f.read())
     finally:
         os.remove(tmp)
 

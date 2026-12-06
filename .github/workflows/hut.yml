@@ -32,10 +32,11 @@ jobs:
           ls -la hut_src
       - name: Build and render
         run: |
-          xvfb-run -a -s "-screen 0 1280x800x24" python -m pytest tests/test_new_hut.py tests/test_door_morph.py tests/test_water_render.py tests/test_tile_render.py tests/test_items_dialog.py tests/test_menu_zone_render.py tests/test_menu_camera_render.py tests/test_menu_zone_open.py -v -s 2>&1 | tee test_log_hut.txt
+          xvfb-run -a -s "-screen 0 1280x800x24" python -m pytest tests/test_new_hut.py tests/test_door_morph.py tests/test_water_render.py tests/test_tile_render.py tests/test_items_dialog.py tests/test_menu_zone_render.py tests/test_menu_camera_render.py tests/test_menu_zone_open.py tests/test_model_header.py -v -s 2>&1 | tee test_log_hut.txt
       - name: Package
         run: |
           python tools/add_hut.py game_data hut_out hut_src
+          python tools/hut_graph.py game_data hut_out
           python tools/clone_bz.py game_data hut_out bz10k bz21k 'Новое жилище (копия bz10k)' gz1g 3 68.5,129,74.5,135 69,138.2,74.5,141.5
           cat > hut_out/README.txt <<'TXT'
           Домик охотника с открывающейся дверью рядом с развалинами на первой карте (zone1), ТЕСТ.
@@ -49,7 +50,8 @@ jobs:
           Вход: открыть дверь, зайти в дом (зона ухода #remove с искрами - внутри, сразу за дверью) - переход в bz21k. Выход оттуда - обратно к дому.
           Дом стоит в (70, 140). Цвета плоские (в .mtl не было текстур).
           Дверь открывается наружу на 90 градусов как рычаг: подойти и использовать, как пещерные двери.
-          НЕ ПРОВЕРЕНО в игре: сработает ли открытие, проходимость (AI-граф) и место, где стоит персонаж.
+          AI-граф zone1 пересчитан генератором с учётом домика (лестница/пол = проходимы, стены закрыты); генератор проверен только на оригинальных картах. Рамки моделей исправлены (раньше сдвинуты, из-за этого у двери не было значка рычага).
+          НЕ ПРОВЕРЕНО в игре: сработает ли открытие, проходимость и место, где стоит персонаж.
           TXT
           rm -f hut_out/*/*.bak
           cd hut_out && zip -qr ../hunterhouse_mod.zip Maps Res README.txt && cd ..
