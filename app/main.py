@@ -56,9 +56,7 @@ class MainWindow(QMainWindow):
         )
 
     def _build_toolbar(self):
-        bar = QToolBar('Главная', self)
-        bar.setMovable(False)
-        self.addToolBar(bar)
+        bar = _ActionRecorder()
 
         open_action = QAction('Открыть карту (.mpr)...', self)
         open_action.triggered.connect(self._open_mpr)
@@ -191,6 +189,66 @@ class MainWindow(QMainWindow):
         clear_fig_action = QAction('Убрать модели', self)
         clear_fig_action.triggered.connect(lambda: self.viewport.clear_figures())
         bar.addAction(clear_fig_action)
+        self._arrange_actions(bar.actions)
+
+    # Меню вместо одной длинной панели: ничего не прячется под «»». Порядок внутри меню --
+    # по списку; пункт, которого нет в списке, попадёт в «Прочее» (ничего не теряется).
+    _MENU_LAYOUT = (
+        ('Файл', ('Открыть карту', 'Открыть объекты зоны', 'Открыть одну 3D-модель', '-',
+                  'Сохранить рельеф', 'Сохранить .mob (', 'Сохранить .mob как', '-',
+                  'Новая зона', 'Клон брифинговой зоны', 'Зона главного меню')),
+        ('Объекты', ('Создать объект', 'Дублировать', 'Удалить', 'Переместить сюда', '-',
+                     'Свойства объекта', 'Параметры выбранного', 'Поведение существа', 'Присутствие НПС', '-',
+                     'Новый объект из .obj', 'Модели .obj')),
+        ('Ландшафт', ('Кисть: поднять', 'Кисть: опустить', 'Кисть: сгладить', 'Кисть: выровнять', '-',
+                      'Кисть: плитки', 'Кисть: вода', 'Кисть: убрать воду')),
+        ('Вид', ('Вид сверху', 'Свет/звуки/частицы', 'Убрать модели', '-', 'Анимация', 'Нагрузка зоны')),
+        ('Карты и зоны', ('Глобальная карта', 'Зоны: подземелье', '-', 'Сделать вход', 'Сделать выход')),
+        ('Предметы и база', ('Предметы', 'База данных', 'Эффекты и заклинания')),
+        ('Квесты и диалоги', ('Квест / брифинг', 'Квест (дойти', '-', 'Когда доступен диалог', 'Диалоги', '-',
+                              'Проверить мод')),
+    )
+    _TOOLBAR_SHORT = (('Открыть карту', 'Карта'), ('Открыть объекты зоны', 'Объекты'),
+                      ('Вид сверху', 'Вид сверху'), ('Сохранить рельеф', 'Сохранить рельеф'),
+                      ('Сохранить .mob (', 'Сохранить .mob'))
+
+    def _arrange_actions(self, actions):
+        left = list(actions)
+
+        def take(prefix):
+            for a in left:
+                if a.text().startswith(prefix):
+                    left.remove(a)
+                    return a
+            return None
+
+        mb = self.menuBar()
+        for title, items in self._MENU_LAYOUT:
+            menu = mb.addMenu(title)
+            for it in items:
+                if it == '-':
+                    menu.addSeparator()
+                else:
+                    a = take(it)
+                    if a is not None:
+                        menu.addAction(a)
+        if left:
+            menu = mb.addMenu('Прочее')
+            for a in left:
+                menu.addAction(a)
+        # короткая панель только с самым частым: помещается в окно любой ширины
+        bar = QToolBar('Главная', self)
+        bar.setMovable(False)
+        self.addToolBar(bar)
+        for prefix, short in self._TOOLBAR_SHORT:
+            for a in actions:
+                if a.text().startswith(prefix):
+                    b = QAction(short, self)
+                    b.setCheckable(a.isCheckable())
+                    b.setToolTip(a.text().replace('&', ''))
+                    b.triggered.connect(a.trigger)
+                    bar.addAction(b)
+                    break
 
     def _open_mpr(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -618,6 +676,18 @@ class MainWindow(QMainWindow):
 
     def _on_status(self, text):
         self.statusBar().showMessage(text, 6000)
+
+
+class _ActionRecorder:
+    """Принимает addAction/addSeparator как панель, но только запоминает действия."""
+    def __init__(self):
+        self.actions = []
+
+    def addAction(self, a):
+        self.actions.append(a)
+
+    def addSeparator(self):
+        pass
 
 
 def _log_dir():
