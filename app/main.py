@@ -219,11 +219,11 @@ class MainWindow(QMainWindow):
         note = 'Камера меню (Camera/mainmenu.cam) не найдена.'
         try:
             import cam_file
-            t, d, yaw, pitch = cam_file.viewport_params(cam_file.read_cam(str(cam))[0])
+            t, d, yaw, pitch = cam_file.viewport_params(cam_file.read_cam(str(cam))[0], down=22.0)
             v = self.viewport
             v.target, v.distance, v.yaw, v.pitch = t, d, yaw, pitch
             v.update()
-            note = 'Вид из камеры меню (Camera/mainmenu.cam); колесо и мышь вернут обычное управление.'
+            note = 'Вид из камеры меню (положение и направление из mainmenu.cam, наклон вниз 22 градуса подобран на глаз).'
         except Exception:
             pass
         self.statusBar().showMessage(

@@ -45,12 +45,17 @@ def basis(rec):
     return (rec['pos'], rotate(q, (0, 0, 1)), rotate(q, (1, 0, 0)), rotate(q, (0, 1, 0)))
 
 
-def viewport_params(rec, distance=25.0):
+def viewport_params(rec, distance=25.0, down=None):
     """Параметры камеры нашего просмотрщика (target, distance, yaw, pitch).
     Просмотрщик: x -> x, высота -> y, y игры -> z."""
     pos, f, _r, _u = basis(rec)
     eye = (pos[0], pos[2], pos[1])
     fx, fy, fz = f[0], f[2], f[1]
+    if down is not None:     # наклон из .cam почти нулевой, а в игре кадр смотрит вниз: угол подобран на глаз
+        h = math.hypot(fx, fz) or 1.0
+        pr = math.radians(down)
+        fx, fz = fx / h * math.cos(pr), fz / h * math.cos(pr)
+        fy = -math.sin(pr)
     target = [eye[0] + fx * distance, eye[1] + fy * distance, eye[2] + fz * distance]
     pitch = math.degrees(math.asin(max(-1.0, min(1.0, -fy))))
     yaw = math.degrees(math.atan2(-fx, -fz))
