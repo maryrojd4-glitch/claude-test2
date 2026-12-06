@@ -75,6 +75,78 @@ def navigation_heights(mpr):
     return out
 
 
+def _grid_from(mpr, which):
+    """Вершины 'land' или 'water' в общую сетку; для воды вне активных секторов 0."""
+    vx, vy = mpr.world_w + 1, mpr.world_h + 1
+    h = np.zeros((vy, vx), dtype=np.float64)
+    for (sx, sy), s in mpr.sectors.items():
+        grid = s.land_vertices if which == 'land' else s.water_vertices
+        if grid is None:
+            continue
+        for r in range(33):
+            gy = sy * 32 + r
+            if gy >= vy:
+                continue
+            for c in range(33):
+                gx = sx * 32 + c
+                if gx < vx:
+                    h[gy, gx] = grid[r][c].z
+    return h
+
+
+def _ai_heights(h, max_z):
+    z = h * max_z / Z_DIV
+    vy, vx = h.shape
+    ax, ay = (vx - 1) * 2, (vy - 1) * 2
+    qx = np.arange(ax) // 2
+    qy = np.arange(ay) // 2
+    right = (np.arange(ax) & 1).astype(bool)[None, :]
+    bottom = (np.arange(ay) & 1).astype(bool)[:, None]
+    z00 = z[qy][:, qx]; z10 = z[qy][:, qx + 1]; z01 = z[qy + 1][:, qx]; z11 = z[qy + 1][:, qx + 1]
+    a = z01 / 4 + z10 / 4 + z00 / 2
+    b = z00 / 4 + z11 / 4 + z10 / 2
+    c_ = z00 / 4 + z11 / 4 + z01 / 2
+    d = z01 / 4 + z10 / 4 + z11 / 2
+    return np.where(~right & ~bottom, a, np.where(right & ~bottom, b, np.where(~right & bottom, c_, d)))
+
+
+def quantized_depth(depth, max_z):
+    q = np.clip(np.rint(depth * (MAX_H / max_z)), 0, 1020).astype(np.int64)
+    return np.where(q > 62, 63, q)
+
+
+def water_info(mpr, land_ai, types_ai):
+    """(глубина воды в мировых ед. на AI-плитку, типы с учётом воды).
+
+    Вода активна, если сектор с водой и материал плитки != -1 и тип материала 2 или 3
+    (eTerrainUntexturedWater / eTerrainWater). Тип поверхности под водой = тип плитки воды."""
+    if not any(s.has_water for s in mpr.sectors.values()):
+        return np.zeros_like(land_ai), types_ai
+    over = _ai_heights(_grid_from(mpr, 'water'), mpr.max_z)
+    nx, ny = mpr.n_x_sector * 16, mpr.n_y_sector * 16
+    mat = np.full((ny, nx), -1, dtype=np.int64)
+    wtype = np.zeros((ny, nx), dtype=np.uint8)
+    for (sx, sy), s in mpr.sectors.items():
+        if not s.has_water:
+            continue
+        for r in range(16):
+            for c in range(16):
+                m = s.water_material[r][c]
+                mat[sy * 16 + r, sx * 16 + c] = m
+                tl = s.water_tiles[r][c]
+                i = tl.texture * 64 + tl.index
+                wtype[sy * 16 + r, sx * 16 + c] = mpr.tile_types[i] if 0 <= i < len(mpr.tile_types) else 0
+    mtype = np.array([int(m[0]) for m in mpr.materials] + [-99], dtype=np.int64)
+    kind = np.where(mat >= 0, mtype[np.minimum(mat, len(mpr.materials))], -99)
+    active = (mat != -1) & ((kind == 2) | (kind == 3))
+    rep = lambda a: np.repeat(np.repeat(a, 4, axis=0), 4, axis=1)
+    active, wtype = rep(active), rep(wtype)
+    depth = np.where(active, np.maximum(0.0, over - land_ai), 0.0)
+    qd = quantized_depth(depth, mpr.max_z)
+    types = np.where((qd > 0), wtype, types_ai)
+    return depth, types
+
+
 def tile_types(mpr):
     """Тип поверхности каждой AI-плитки (плитка рельефа 2 ед. = 4 AI-плитки)."""
     nx, ny = mpr.n_x_sector * 16, mpr.n_y_sector * 16
@@ -133,6 +205,8 @@ def build_quality(mpr, traversal_cost, heights=None, types=None):
     """Возвращает (quality[8][ay][ax], qheights[ay][ax])."""
     H = navigation_heights(mpr) if heights is None else heights
     T = tile_types(mpr) if types is None else types
+    D, T = water_info(mpr, H, T)
+    qdepth = quantized_depth(D, mpr.max_z)
     ay, ax = H.shape
     qh = np.clip(np.rint(H * (MAX_H / mpr.max_z)), 0, MAX_H).astype(np.int64)
     slope = np.zeros((8, ay, ax), dtype=bool)
@@ -172,7 +246,24 @@ def build_quality(mpr, traversal_cost, heights=None, types=None):
                                for t in range(16)], dtype=np.uint8)
     quality = np.zeros((8, ay, ax), dtype=np.uint8)
     for layer in range(8):
-        raw = lut[layer][np.minimum(T, 15)]
+        raw = np.zeros(T.shape, dtype=np.uint8)
+        speed = np.full(T.shape, 1024, dtype=np.int64)
+        cost = np.array([1 if layer == 0 else traversal_cost.get(t, 1) for t in range(16)])[np.minimum(T, 15)].astype(np.int64)
+        if layer != 0:
+            unit = max(1, int(np.clip(round(PROFILE_H[layer] * MAX_H / mpr.max_z), 0, 1020)))
+            wuh = 0 if layer == 1 else unit
+            d = qdepth
+            block = (d > 0) & ((d == 63) | (d >= wuh - 1))
+            if wuh < 1024:
+                deep = (d > 0) & ~block & (d > wuh // 2)
+                shallow = (d > 0) & ~block & ~deep
+                cost = np.where(deep, cost + 30, cost)
+                speed = np.where(deep, (speed * 100) >> 7, np.where(shallow, (speed * 110) >> 7, speed))
+            speed = np.where(block, -1, speed)
+        for sp in np.unique(speed):
+            for cs in np.unique(cost[speed == sp]):
+                m = (speed == sp) & (cost == cs)
+                raw[m] = terrain_class(int(sp), int(cs))
         fp = STAR3 if layer <= 4 else (STAR5 if layer <= 6 else STAR7)
         q = expand_impassable(raw, fp)
         q[:3, :] = 0; q[-3:, :] = 0; q[:, :3] = 0; q[:, -3:] = 0
