@@ -2,8 +2,11 @@
 
 Расшифровано по данным игры (mainmenu.cam = 7 записей, camera01.cam = 401):
   f32 время | 4 байта (служебные, смысл не выяснен) | f32 x, y, z | 4 × f32 кватернион.
-Порядок компонент кватерниона и система координат НЕ подтверждены -- см. тест
-test_menu_camera_render, он рисует варианты для сравнения с игрой.
+Кватернион (x, y, z, w) задаёт оси камеры в мире (x вправо, y вверх, z вперёд в локальной
+системе камеры): вперёд = R(q)*(0,0,1), вправо = R(q)*(1,0,0), вверх = R(q)*(0,1,0).
+Мир: x, y -- плоскость карты, z -- высота. Подтверждено по скриншоту меню Дежавю: камера
+(115.5, 66.3, 8.3), вперёд даёт (-1, 0.06, -0.05), вправо даёт -y (огр с y=70 слева от костра
+с y=64, как на скриншоте). Проверено на одном кадре.
 """
 import math
 import struct
@@ -34,3 +37,21 @@ def rotate(q, v):
     return (vx + w * tx + (y * tz - z * ty),
             vy + w * ty + (z * tx - x * tz),
             vz + w * tz + (x * ty - y * tx))
+
+
+def basis(rec):
+    """(позиция, вперёд, вправо, вверх) в мировых координатах игры (x, y, z-вверх)."""
+    q = rec['quat']
+    return (rec['pos'], rotate(q, (0, 0, 1)), rotate(q, (1, 0, 0)), rotate(q, (0, 1, 0)))
+
+
+def viewport_params(rec, distance=25.0):
+    """Параметры камеры нашего просмотрщика (target, distance, yaw, pitch).
+    Просмотрщик: x -> x, высота -> y, y игры -> z."""
+    pos, f, _r, _u = basis(rec)
+    eye = (pos[0], pos[2], pos[1])
+    fx, fy, fz = f[0], f[2], f[1]
+    target = [eye[0] + fx * distance, eye[1] + fy * distance, eye[2] + fz * distance]
+    pitch = math.degrees(math.asin(max(-1.0, min(1.0, -fy))))
+    yaw = math.degrees(math.atan2(-fx, -fz))
+    return target, distance, yaw, pitch

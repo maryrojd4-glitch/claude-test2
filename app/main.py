@@ -215,9 +215,19 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage('В %s нет Maps/zonemainmenunew.mpr' % game, 8000)
             return
         self._load_zone(str(p))
+        cam = game / 'Camera' / 'mainmenu.cam'
+        note = 'Камера меню (Camera/mainmenu.cam) не найдена.'
+        try:
+            import cam_file
+            t, d, yaw, pitch = cam_file.viewport_params(cam_file.read_cam(str(cam))[0])
+            v = self.viewport
+            v.target, v.distance, v.yaw, v.pitch = t, d, yaw, pitch
+            v.update()
+            note = 'Вид из камеры меню (Camera/mainmenu.cam); колесо и мышь вернут обычное управление.'
+        except Exception:
+            pass
         self.statusBar().showMessage(
-            'Зона главного меню. Работай с КОПИЕЙ игры; первая запись создаёт .bak. '
-            'Камера меню (Camera/mainmenu.cam) здесь пока не применяется.', 12000)
+            'Зона главного меню. Работай с КОПИЕЙ игры; первая запись создаёт .bak. ' + note, 14000)
 
     def _load_zone(self, path):
         if self.viewport.mob_is_dirty() and not self._confirm_discard_mob():

@@ -51,3 +51,24 @@ def test_menu_camera(qapp):
             pt.drawImage((k % 4) * 500, (k // 4) * 350, im.scaled(500, 350)); k += 1
     pt.end()
     sheet.save(os.path.join(SHOTS, 'menucam_sheet2.png'))
+
+
+def test_menu_camera_final(qapp):
+    """Подтверждённое соглашение: один кадр из mainmenu.cam нашего просмотрщика."""
+    import cam_file, viewport
+    cp = os.path.join(GAME, 'Camera', 'mainmenu.cam')
+    p = os.path.join(GAME, 'Maps', 'zonemainmenunew.mpr')
+    if not os.path.isfile(cp):
+        pytest.skip('no game data')
+    rec = cam_file.read_cam(cp)[0]
+    v = viewport.Viewport(); v.resize(960, 540); v.show()
+    v.load_mpr(p)
+    v.load_mob_objects(os.path.join(GAME, 'Maps', 'zonemainmenunew.mob'))
+    t, d, yaw, pitch = cam_file.viewport_params(rec)
+    v.target, v.distance, v.yaw, v.pitch = t, d, yaw, pitch
+    for _ in range(10):
+        qapp.processEvents()
+    v.update()
+    for _ in range(6):
+        qapp.processEvents()
+    v.grabFramebuffer().save(os.path.join(SHOTS, 'menucam_final.png'))
