@@ -610,8 +610,42 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(text, 6000)
 
 
+def _log_dir():
+    for d in (os.path.dirname(os.path.abspath(sys.argv[0])), os.path.expanduser('~'), os.getcwd()):
+        try:
+            t = os.path.join(d, '.w')
+            open(t, 'w').close(); os.remove(t)
+            return d
+        except OSError:
+            continue
+    return os.getcwd()
+
+
+def _install_excepthook():
+    """Любая необработанная ошибка: в файл modmaker_error.log (рядом с программой) + окно с путём."""
+    import traceback, datetime
+
+    def hook(tp, val, tb):
+        text = ''.join(traceback.format_exception(tp, val, tb))
+        path = os.path.join(_log_dir(), 'modmaker_error.log')
+        try:
+            with open(path, 'a', encoding='utf-8') as f:
+                f.write('=== %s ===\n%s\n' % (datetime.datetime.now().isoformat(timespec='seconds'), text))
+        except OSError:
+            pass
+        try:
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.critical(None, 'Ошибка', 'Программа столкнулась с ошибкой, но продолжает работать.\n'
+                                 'Текст записан в файл:\n%s\n\nПришли этот файл (или последние строки).\n\n%s'
+                                 % (path, text[-600:]))
+        except Exception:
+            pass
+    sys.excepthook = hook
+
+
 def main():
     app = QApplication(sys.argv)
+    _install_excepthook()
     win = MainWindow()
     win.show()
 
