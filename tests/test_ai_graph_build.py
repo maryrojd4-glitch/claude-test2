@@ -1,7 +1,7 @@
 """Генератор AI-графа (без объектов и воды) против оригинального графа карты игры.
 
 Порог намеренно мягкий: фиксирует ТЕКУЩЕЕ состояние (≈70–80 % совпавших весов на bz10k),
-а не «граф готов». Объекты и вода пока не учитываются.
+а не «граф готов». Объекты учитываются по габаритным коробкам частей модели, но неточно.
 """
 import os
 import numpy as np
@@ -18,10 +18,18 @@ def test_graph_vs_original():
     fs = M.parse_chunks(open(os.path.join(GAME, 'Maps', 'bz10k.mob'), 'rb').read())
     g = A.decode([f for f in fs if f.name == 'ID_AIGRAPH'][0].payload)
     tc = B.traversal_costs_from_game(os.path.join(GAME, 'Res', 'aiinfo.res'))
-    q, qh = B.build_quality(mpr, tc)
+    prox = B.object_proxies(os.path.join(GAME, 'Maps', 'bz10k.mob'), os.path.join(GAME, 'Res', 'figures.res'))
+    assert len(prox) > 100
+    q, qh = B.build_quality(mpr, tc, proxies=prox)
     L = 3
-    w, _ = B.build_layer(q[L], B.edge_costs(q[L], qh, mpr.max_z, L), g.w, g.h)
+    w, packed = B.build_layer(q[L], B.edge_costs(q[L], qh, mpr.max_z, L), g.w, g.h)
     ref = np.array([[g.nodes[L * g.h + y][x] for x in range(g.w)] for y in range(g.h)], dtype=np.int64)
     ref = np.where(ref == 65535, -1, ref)
     assert abs((w < 0).mean() - (ref < 0).mean()) < 0.05
     assert (w == ref).mean() > 0.65
+    import struct
+    ok = 0
+    for y in range(g.h):
+        raw = b''.join(struct.pack('<H', v) for v in g.nib[L * g.h + y])
+        ok += sum(raw[x] == packed[(x, y)] for x in range(g.w))
+    assert ok > 0.85 * g.w * g.h        # позиции представителей клеток (сейчас ~93 %)

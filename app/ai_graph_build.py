@@ -201,14 +201,198 @@ def expand_impassable(src, footprint):
     return out
 
 
-def build_quality(mpr, traversal_cost, heights=None, types=None):
+# ---------------------------------------------------------------- объекты
+BLOCKING, HARD, EASY, DANGER, BRIDGE, IGNORED = range(6)
+
+
+def _rot(q, v):
+    """runtimeNavigationRotateVector: кватернион раскрывается в матрицу БЕЗ нормализации."""
+    x, y, z, w = q
+    x2, y2, z2 = x + x, y + y, z + z
+    wx2, wy2, wz2 = x2 * w, y2 * w, z2 * w
+    xx2, xy2, xz2 = x2 * x, x2 * y, z2 * x
+    yy2, yz2, zz2 = y2 * y, z2 * y, z2 * z
+    m00 = 1 - (zz2 + yy2); m01 = xy2 - wz2; m02 = xz2 + wy2
+    m10 = xy2 + wz2; m11 = 1 - (zz2 + xx2); m12 = yz2 - wx2
+    m20 = xz2 - wy2; m21 = yz2 + wx2; m22 = 1 - (yy2 + xx2)
+    return (m02 * v[2] + m01 * v[1] + m00 * v[0],
+            m12 * v[2] + m10 * v[0] + m11 * v[1],
+            m22 * v[2] + m20 * v[0] + m21 * v[1])
+
+
+_FACE_NORMALS = ((0, 0, -1), (-1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 0, 0), (0, -1, 0))
+_FACE_WALK = (1, 0, 2, 6, 7, 5, 1, 0)
+
+
+def _upper_mask(q):
+    m = 0
+    for f, n in enumerate(_FACE_NORMALS):
+        if _rot(q, n)[2] > 0:
+            m |= 1 << f
+    return m
+
+
+def _part_kind(name):
+    u = name.upper()
+    if u.startswith('BASE'):
+        return BRIDGE
+    if u.startswith('CROWN'):
+        return EASY
+    if u.startswith('EMPTY'):
+        return IGNORED
+    return BLOCKING
+
+
+def _ai_coord(v):
+    return round(v / 0.5 - 0.5)          # nearbyint: до чётного, как round() в Python
+
+
+def sample_box(corners, upper_mask, ax, ay):
+    """sampleCollisionBoxFaces: {индекс плитки: [min, max, has_min, has_max]}."""
+    out = {}
+    for face in range(1, 7):
+        c = corners[_FACE_WALK[face]]
+        a = corners[_FACE_WALK[face - 1]]
+        b = corners[_FACE_WALK[face + 1]]
+        A = (a[0] - c[0], a[1] - c[1], a[2] - c[2])
+        Bv = (b[0] - c[0], b[1] - c[1], b[2] - c[2])
+        upper = bool(upper_mask & (1 << (face - 1)))
+        if upper_mask == 0:
+            n = (A[1] * Bv[2] - A[2] * Bv[1], A[2] * Bv[0] - A[0] * Bv[2], A[0] * Bv[1] - A[1] * Bv[0])
+            if face & 1:
+                n = (-n[0], -n[1], -n[2])
+            upper = n[2] > 0
+        pa = math.hypot(A[0], A[1]); pb = math.hypot(Bv[0], Bv[1])
+        sa = max(2, int(round(pa / 0.5 * 1.5)) + 2)
+        sb = max(2, int(round(pb / 0.5 * 1.5)) + 2)
+        for i in range(sa):
+            for j in range(sb):
+                fa, fb = (i + 0.5) / sa, (j + 0.5) / sb
+                px = c[0] + fa * A[0] + fb * Bv[0]
+                py = c[1] + fa * A[1] + fb * Bv[1]
+                pz = c[2] + fa * A[2] + fb * Bv[2]
+                x, y = _ai_coord(px), _ai_coord(py)
+                if x < 0 or y < 0 or x >= ax or y >= ay:
+                    continue
+                rec = out.setdefault(y * ax + x, [1e30, -1e30, False, False])
+                if upper:
+                    rec[1] = max(rec[1], pz); rec[3] = True
+                else:
+                    rec[0] = min(rec[0], pz); rec[2] = True
+    return out
+
+
+def object_proxies(mob_path, figures_res, accumulate=True):
+    """[(object_id, kind, corners(8), upper_mask)] для всех статических объектов .mob."""
+    import mob_scene, fig_parser, mob_parser
+    from resfile import ResFile
+    fields = mob_parser.parse_chunks(open(mob_path, 'rb').read())
+    sec = mob_scene._find_objsection(fields)
+    objs = mob_scene._extract_scene_objects(sec, include_units=False, keep_field_ref=True)
+    res = ResFile(figures_res)
+    cache = {}
+    out = []
+    for o in objs:
+        if o.kind not in ('object', 'lever', 'torch') or o.field is None:
+            continue
+        rot_f = mob_parser.find_first(o.field.children, 'ID_OBJROTATION')
+        q = tuple(rot_f.value) if rot_f is not None and rot_f.value else (0.0, 0.0, 0.0, 1.0)
+        key = (o.template.lower(), tuple(o.body_parts or ()))
+        if key not in cache:
+            parts = mob_scene.resolve_model_parts(o.template, res, o.body_parts or None)
+            lst = []
+            for data, name, off in (parts or []):
+                if data[:4] != b'FIG8':
+                    continue
+                f = fig_parser.parse(data, name)
+                cen, mn, mx = f.center[0], f.fmin[0], f.fmax[0]
+                lo = tuple(cen[k] + mn[k] + (off[k] if accumulate else 0) for k in range(3))
+                hi = tuple(cen[k] + mx[k] + (off[k] if accumulate else 0) for k in range(3))
+                lst.append((name, lo, hi))
+            cache[key] = lst
+        out.append((o, q, cache[key]))
+    return out
+
+
+def rasterize_objects(proxies, H, max_z):
+    """-> (collisions {tile: [(minq, maxq, kind), ...]}, bridges {tile: (minq, maxq)})."""
+    ay, ax = H.shape
+    coll = {}
+    bridges = {}
+    for oi, (o, q, parts) in enumerate(proxies):
+        ix, iy = _ai_coord(o.x), _ai_coord(o.y)
+        if 0 <= ix < ax and 0 <= iy < ay:
+            surf = int(np.clip(round(H[iy, ix] * 511.0 / max_z), 0, 511)) * max_z / 511.0
+        else:
+            surf = 0.0
+        base = (o.x, o.y, surf + o.z)
+        umask = _upper_mask(q)
+        pend = {}
+        pend_b = {}
+        for name, lo, hi in parts:
+            kind = _part_kind(name)
+            if kind == IGNORED:
+                continue
+            corners = []
+            for z in range(2):
+                for y in range(2):
+                    for x in range(2):
+                        loc = (hi[0] if x else lo[0], hi[1] if y else lo[1], hi[2] if z else lo[2])
+                        r = _rot(q, loc)
+                        corners.append((r[0] + base[0], r[1] + base[1], r[2] + base[2]))
+            if max(c[2] for c in corners) <= min(c[2] for c in corners):
+                continue
+            samples = sample_box(corners, umask, ax, ay)
+            for t, (mn, mxv, hmn, hmx) in samples.items():
+                if kind != BRIDGE:
+                    p = pend.get(t)
+                    if p is None:
+                        p = pend[t] = [1e30, -1e30, False, False, kind]
+                    if hmn: p[0] = min(p[0], mn); p[2] = True
+                    if hmx: p[1] = max(p[1], mxv); p[3] = True
+                    if hmx and kind < p[4]:
+                        p[4] = kind
+                else:
+                    p = pend_b.get(t)
+                    if p is None:
+                        p = pend_b[t] = [1e30, -1e30, False, False]
+                    if hmn: p[0] = min(p[0], mn); p[2] = True
+                    if hmx: p[1] = max(p[1], mxv); p[3] = True
+        for t, (mn, mxv, hmn, hmx) in pend_b.items():
+            if not (hmn and hmx):
+                continue
+            a = int(np.clip(round(mn * 511.0 / max_z), 0, 1020))
+            b = int(np.clip(round(mxv * 511.0 / max_z), 0, 1020))
+            if a >= b:
+                continue
+            old = bridges.get(t)
+            bridges[t] = (a, b) if old is None else (min(old[0], a), max(old[1], b))
+        for t, (mn, mxv, hmn, hmx, kind) in pend.items():
+            if not (hmn and hmx) or mn >= mxv:
+                continue
+            a = int(np.clip(round(mn * 511.0 / max_z), 0, 1020))
+            b = int(np.clip(round(mxv * 511.0 / max_z), 0, 1020))
+            coll.setdefault(t, []).append((a, b, kind))
+    return coll, bridges
+
+
+def build_quality(mpr, traversal_cost, heights=None, types=None, proxies=None):
     """Возвращает (quality[8][ay][ax], qheights[ay][ax])."""
     H = navigation_heights(mpr) if heights is None else heights
     T = tile_types(mpr) if types is None else types
     D, T = water_info(mpr, H, T)
     qdepth = quantized_depth(D, mpr.max_z)
     ay, ax = H.shape
+    coll, bridges = ({}, {})
+    if proxies:
+        coll, bridges = rasterize_objects(proxies, H, mpr.max_z)
+    ay, ax = H.shape
     qh = np.clip(np.rint(H * (MAX_H / mpr.max_z)), 0, MAX_H).astype(np.int64)
+    for t, (a, b) in bridges.items():
+        yy, xx = divmod(t, ax)
+        qh[yy, xx] = max(qh[yy, xx], b)
+        qdepth[yy, xx] = 0
+        T[yy, xx] = 7
     slope = np.zeros((8, ay, ax), dtype=bool)
     for y in range(2, ay - 2):
         for x in range(2, ax - 2):
@@ -260,10 +444,36 @@ def build_quality(mpr, traversal_cost, heights=None, types=None):
                 cost = np.where(deep, cost + 30, cost)
                 speed = np.where(deep, (speed * 100) >> 7, np.where(shallow, (speed * 110) >> 7, speed))
             speed = np.where(block, -1, speed)
+        danger = np.zeros(T.shape, dtype=bool)
+        special = {}
+        if coll:
+            unit_h = max(1, int(np.clip(round(PROFILE_H[layer] * MAX_H / mpr.max_z), 0, 1020)))
+            for t, lst in coll.items():
+                yy, xx = divmod(t, ax)
+                sp, cs = int(speed[yy, xx]), int(cost[yy, xx])
+                dg = False
+                tmin = int(qh[yy, xx]) + (int(qdepth[yy, xx]) if layer == 0 else 0)
+                tmax = tmin + unit_h
+                for (a, b, kind) in lst:
+                    if kind in (IGNORED, EASY, BRIDGE):
+                        continue
+                    if kind == DANGER:
+                        dg = True
+                        continue
+                    if sp < 0 or a > tmax or b < tmin:
+                        continue
+                    a2, b2 = max(a, tmin), min(b, tmax)
+                    frac = (b2 - a2) / max(1, tmax - tmin)
+                    hard, sc = (290, 7) if kind == BLOCKING else (20, 2)
+                    cs += int(math.floor(hard * frac + 0.5))
+                    sp = int(math.floor(sp * math.exp(math.log(0.6) * frac * sc) + 0.5))
+                special[(yy, xx)] = terrain_class(sp, cs, dg)
         for sp in np.unique(speed):
             for cs in np.unique(cost[speed == sp]):
                 m = (speed == sp) & (cost == cs)
                 raw[m] = terrain_class(int(sp), int(cs))
+        for (yy, xx), cl in special.items():
+            raw[yy, xx] = cl
         fp = STAR3 if layer <= 4 else (STAR5 if layer <= 6 else STAR7)
         q = expand_impassable(raw, fp)
         q[:3, :] = 0; q[-3:, :] = 0; q[:, :3] = 0; q[:, -3:] = 0
