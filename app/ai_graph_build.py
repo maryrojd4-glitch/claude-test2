@@ -202,6 +202,7 @@ def expand_impassable(src, footprint):
 
 
 # ---------------------------------------------------------------- объекты
+SKIPPED = []
 BLOCKING, HARD, EASY, DANGER, BRIDGE, IGNORED = range(6)
 
 
@@ -248,37 +249,49 @@ def _ai_coord(v):
 
 
 def sample_box(corners, upper_mask, ax, ay):
-    """sampleCollisionBoxFaces: {индекс плитки: [min, max, has_min, has_max]}."""
-    out = {}
+    """sampleCollisionBoxFaces: {индекс плитки: [min, max, has_min, has_max]} (numpy-версия)."""
+    P = np.array(corners, dtype=np.float64)
+    acc_min = {}
+    acc_max = {}
     for face in range(1, 7):
-        c = corners[_FACE_WALK[face]]
-        a = corners[_FACE_WALK[face - 1]]
-        b = corners[_FACE_WALK[face + 1]]
-        A = (a[0] - c[0], a[1] - c[1], a[2] - c[2])
-        Bv = (b[0] - c[0], b[1] - c[1], b[2] - c[2])
+        c = P[_FACE_WALK[face]]
+        A = P[_FACE_WALK[face - 1]] - c
+        Bv = P[_FACE_WALK[face + 1]] - c
         upper = bool(upper_mask & (1 << (face - 1)))
         if upper_mask == 0:
-            n = (A[1] * Bv[2] - A[2] * Bv[1], A[2] * Bv[0] - A[0] * Bv[2], A[0] * Bv[1] - A[1] * Bv[0])
+            n = np.cross(A, Bv)
             if face & 1:
-                n = (-n[0], -n[1], -n[2])
+                n = -n
             upper = n[2] > 0
         pa = math.hypot(A[0], A[1]); pb = math.hypot(Bv[0], Bv[1])
         sa = max(2, int(round(pa / 0.5 * 1.5)) + 2)
         sb = max(2, int(round(pb / 0.5 * 1.5)) + 2)
-        for i in range(sa):
-            for j in range(sb):
-                fa, fb = (i + 0.5) / sa, (j + 0.5) / sb
-                px = c[0] + fa * A[0] + fb * Bv[0]
-                py = c[1] + fa * A[1] + fb * Bv[1]
-                pz = c[2] + fa * A[2] + fb * Bv[2]
-                x, y = _ai_coord(px), _ai_coord(py)
-                if x < 0 or y < 0 or x >= ax or y >= ay:
-                    continue
-                rec = out.setdefault(y * ax + x, [1e30, -1e30, False, False])
-                if upper:
-                    rec[1] = max(rec[1], pz); rec[3] = True
-                else:
-                    rec[0] = min(rec[0], pz); rec[2] = True
+        fa = ((np.arange(sa) + 0.5) / sa)[:, None]
+        fb = ((np.arange(sb) + 0.5) / sb)[None, :]
+        px = (c[0] + fa * A[0] + fb * Bv[0]).ravel()
+        py = (c[1] + fa * A[1] + fb * Bv[1]).ravel()
+        pz = (c[2] + fa * A[2] + fb * Bv[2]).ravel()
+        x = np.rint(px / 0.5 - 0.5).astype(np.int64)
+        y = np.rint(py / 0.5 - 0.5).astype(np.int64)
+        ok = (x >= 0) & (y >= 0) & (x < ax) & (y < ay)
+        if not ok.any():
+            continue
+        idx = y[ok] * ax + x[ok]
+        z = pz[ok]
+        order = np.argsort(idx, kind='stable')
+        idx, z = idx[order], z[order]
+        uniq, start = np.unique(idx, return_index=True)
+        zmax = np.maximum.reduceat(z, start)
+        zmin = np.minimum.reduceat(z, start)
+        target = acc_max if upper else acc_min
+        for t, lo, hi in zip(uniq.tolist(), zmin.tolist(), zmax.tolist()):
+            if upper:
+                target[t] = max(target.get(t, -1e30), hi)
+            else:
+                target[t] = min(target.get(t, 1e30), lo)
+    out = {}
+    for t in set(acc_min) | set(acc_max):
+        out[t] = [acc_min.get(t, 1e30), acc_max.get(t, -1e30), t in acc_min, t in acc_max]
     return out
 
 
@@ -341,6 +354,9 @@ def rasterize_objects(proxies, H, max_z):
                         r = _rot(q, loc)
                         corners.append((r[0] + base[0], r[1] + base[1], r[2] + base[2]))
             if max(c[2] for c in corners) <= min(c[2] for c in corners):
+                continue
+            if max(abs(v) for c in corners for v in c) > 5000:     # мусорные границы модели
+                SKIPPED.append((o.template, name))
                 continue
             samples = sample_box(corners, umask, ax, ay)
             for t, (mn, mxv, hmn, hmx) in samples.items():
