@@ -36,7 +36,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python -m pytest tests -v -s --ignore=tests/test_zone_gui.py --ignore=tests/test_save.py --ignore=tests/test_new_flower.py --ignore=tests/test_new_object_dialog.py --ignore=tests/test_quest_dialog.py --ignore=tests/test_clone_bz_dialog.py --ignore=tests/test_exit_dialog.py --ignore=tests/test_presence_dialog.py --ignore=tests/test_dialogs_dialog.py --ignore=tests/test_availability_dialog.py --ignore=tests/test_effects_dialog.py --ignore=tests/test_catalog_dialog.py --ignore=tests/test_globe_dialog.py --ignore=tests/test_water_render.py --ignore=tests/test_tile_render.py --ignore=tests/test_items_dialog.py --ignore=tests/test_menu_zone_render.py --ignore=tests/test_menu_camera_render.py --ignore=tests/test_blender_roundtrip.py 2>&1 | tee test_log.txt
+          python -m pytest tests -v -s --ignore=tests/test_zone_gui.py --ignore=tests/test_save.py --ignore=tests/test_new_flower.py --ignore=tests/test_new_object_dialog.py --ignore=tests/test_quest_dialog.py --ignore=tests/test_clone_bz_dialog.py --ignore=tests/test_exit_dialog.py --ignore=tests/test_presence_dialog.py --ignore=tests/test_dialogs_dialog.py --ignore=tests/test_availability_dialog.py --ignore=tests/test_effects_dialog.py --ignore=tests/test_catalog_dialog.py --ignore=tests/test_globe_dialog.py --ignore=tests/test_water_render.py --ignore=tests/test_tile_render.py --ignore=tests/test_items_dialog.py --ignore=tests/test_menu_zone_render.py --ignore=tests/test_menu_camera_render.py --ignore=tests/test_menu_zone_open.py --ignore=tests/test_blender_roundtrip.py 2>&1 | tee test_log.txt
       - name: GUI tests on a real zone (xvfb + software OpenGL)
         if: always()
         shell: bash

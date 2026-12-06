@@ -149,6 +149,9 @@ class MainWindow(QMainWindow):
         catalog_action = QAction('Зоны: подземелье и глобус...', self)
         catalog_action.triggered.connect(self._open_catalog)
         bar.addAction(catalog_action)
+        menu_action = QAction('Зона главного меню', self)
+        menu_action.triggered.connect(self._open_menu_zone)
+        bar.addAction(menu_action)
         items_action = QAction('Предметы...', self)
         items_action.triggered.connect(self._open_items)
         bar.addAction(items_action)
@@ -195,6 +198,28 @@ class MainWindow(QMainWindow):
         )
         if not path:
             return
+        self._load_zone(path)
+
+    def _open_menu_zone(self):
+        """Зона главного меню: Maps/zonemainmenunew.mpr + .mob (имена зашиты в game.exe)."""
+        game = None
+        if self.viewport.mob_doc is not None:
+            game = Path(self.viewport.mob_doc.path).parent.parent
+        if game is None or not (game / 'Maps' / 'zonemainmenunew.mpr').is_file():
+            d = QFileDialog.getExistingDirectory(self, 'Папка игры (где лежит Maps)')
+            if not d:
+                return
+            game = Path(d)
+        p = game / 'Maps' / 'zonemainmenunew.mpr'
+        if not p.is_file():
+            self.statusBar().showMessage('В %s нет Maps/zonemainmenunew.mpr' % game, 8000)
+            return
+        self._load_zone(str(p))
+        self.statusBar().showMessage(
+            'Зона главного меню. Работай с КОПИЕЙ игры; первая запись создаёт .bak. '
+            'Камера меню (Camera/mainmenu.cam) здесь пока не применяется.', 12000)
+
+    def _load_zone(self, path):
         if self.viewport.mob_is_dirty() and not self._confirm_discard_mob():
             return
         if self.viewport.mpr_is_dirty() and not self._confirm_discard_mpr():
