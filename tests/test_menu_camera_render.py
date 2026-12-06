@@ -72,3 +72,35 @@ def test_menu_camera_final(qapp):
     for _ in range(6):
         qapp.processEvents()
     v.grabFramebuffer().save(os.path.join(SHOTS, 'menucam_final.png'))
+
+
+def test_menu_camera_pitches(qapp):
+    """Тот же глаз и направление из .cam, но наклон вниз 0..45 градусов (в игре кадр смотрит вниз сильнее)."""
+    import cam_file, viewport
+    cp = os.path.join(GAME, 'Camera', 'mainmenu.cam')
+    p = os.path.join(GAME, 'Maps', 'zonemainmenunew.mpr')
+    if not os.path.isfile(cp):
+        pytest.skip('no game data')
+    rec = cam_file.read_cam(cp)[0]
+    v = viewport.Viewport(); v.resize(640, 360); v.show()
+    v.load_mpr(p)
+    v.load_mob_objects(os.path.join(GAME, 'Maps', 'zonemainmenunew.mob'))
+    sheet = QImage(1280, 1080, QImage.Format_RGB32); sheet.fill(0)
+    pt = QPainter(sheet)
+    for k, down in enumerate((10, 20, 30, 40, 50, 60)):
+        t, d, yaw, pitch = cam_file.viewport_params(rec)
+        pos = rec['pos']
+        eye = (pos[0], pos[2], pos[1])
+        pr = math.radians(down); yw = math.radians(yaw)
+        dist = 25.0
+        fwd = (-math.sin(yw) * math.cos(pr), -math.sin(pr), -math.cos(yw) * math.cos(pr))
+        v.target = [eye[0] + fwd[0] * dist, eye[1] + fwd[1] * dist, eye[2] + fwd[2] * dist]
+        v.distance = dist; v.yaw = yaw; v.pitch = down
+        for _ in range(8):
+            qapp.processEvents()
+        v.update()
+        for _ in range(6):
+            qapp.processEvents()
+        pt.drawImage((k % 2) * 640, (k // 2) * 360, v.grabFramebuffer().scaled(640, 360))
+    pt.end()
+    sheet.save(os.path.join(SHOTS, 'menucam_pitches.png'))
