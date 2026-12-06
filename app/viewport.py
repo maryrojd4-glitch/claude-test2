@@ -4,6 +4,7 @@ and a one-key toggle to snap into a straight-down "top view" for precise
 object placement (requirement: see real terrain in 3D, but still be able
 to work like a map from above when needed).
 """
+import os
 import math
 import time
 
@@ -34,7 +35,12 @@ def _surface_format():
     fmt = QSurfaceFormat()
     fmt.setDepthBufferSize(24)
     fmt.setStencilBufferSize(8)
-    fmt.setSamples(4)
+    # Сглаживание (MSAA) выключено по умолчанию: на части видеокарт Windows оно даёт
+    # GL_INVALID_OPERATION (1282) уже на первом glClear. Включить: MODMAKER_MSAA=4.
+    try:
+        fmt.setSamples(int(os.environ.get('MODMAKER_MSAA', '0')))
+    except ValueError:
+        fmt.setSamples(0)
     # Compatibility profile: keeps the fixed-function pipeline (glBegin/
     # glEnd, glLight*, ...) available, which keeps this first viewport
     # small and easy to read; a real shader pipeline is a later upgrade,
@@ -1216,6 +1222,9 @@ class Viewport(QOpenGLWidget):
             pass
 
     def initializeGL(self):
+        for _ in range(8):
+            if not gl.glGetError():
+                break
         gl.glClearColor(0.53, 0.72, 0.90, 1.0)  # sky color
         gl.glEnable(gl.GL_DEPTH_TEST)
         gl.glEnable(gl.GL_LIGHTING)
@@ -1231,6 +1240,21 @@ class Viewport(QOpenGLWidget):
         gl.glViewport(0, 0, max(w, 1), max(h, 1))
 
     def paintGL(self):
+        try:
+            self._paint_scene()
+        except Exception as ex:      # ошибка GL не должна ронять программу окном-исключением
+            if not getattr(self, '_gl_failed', False):
+                self._gl_failed = True
+                import traceback
+                traceback.print_exc()
+                self.statusChanged.emit('Ошибка OpenGL: %s (подробности в консоли)' % (ex.__class__.__name__,))
+
+    def _paint_scene(self):
+        # сбросить «залипшие» ошибки предыдущих вызовов: PyOpenGL проверяет glGetError
+        # после каждого вызова и иначе приписал бы их glClear
+        for _ in range(8):
+            if not gl.glGetError():
+                break
         gl.glClear(gl.GL_COLOR_BUFFER_BIT | gl.GL_DEPTH_BUFFER_BIT)
 
         w, h = max(self.width(), 1), max(self.height(), 1)
