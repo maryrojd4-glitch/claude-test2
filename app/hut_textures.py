@@ -177,7 +177,7 @@ def retexture(pos, tris, meta, part, pal_uv):
                 continue
             name = 'bark'
         elif obj.startswith('Roof'):
-            name = 'grass' if n[2] > 0.3 else 'logwall'
+            name = 'grass' if n[2] > 0.05 else 'logwall'
         elif obj.startswith('Wall'):
             name = 'logwall'
         elif obj.startswith(('Floor', '2Floor', 'Stair')) or part in ('door', 'wall01'):
