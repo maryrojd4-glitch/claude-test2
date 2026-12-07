@@ -78,7 +78,7 @@ def add_script_chain(mob_path, out_path, chains, var_prefix=None):
         _set_dword(ck, 'ID_VSS_ID', nid)
         _set_str(ck, 'ID_VSS_TITLE', ct)
         _set_str(ck, 'ID_VSS_COMMANDS', '\r\n'.join(cl))
-        _set_byte(ck, 'ID_VSS_ISSTART', 1 if ch.get('start') else 0)
+        _set_byte(ck, 'ID_VSS_ISSTART', 1 if ch.get('start', True) else 0)
         mob_parser.find_first(ck.children, 'ID_VSS_RECT').payload = struct.pack('<4i', 100, 220, y, y + 60)
         _set_dword(tr, 'ID_VSS_ID', nid + 1)
         _set_str(tr, 'ID_VSS_TITLE', at)
@@ -165,10 +165,10 @@ def simple_chains(qid, zone, spot, radius=2.5, delay=60):
     var = 'q.%s.%s' % (zone, qid)
     flag = 'QS_%s' % qid
     return [
-        {'check': ('%s start' % qid, ['Not(IsEqual(GSGetVar(0,"%s"),1))' % flag]),
+        {'start': True, 'check': ('%s start' % qid, ['Not(IsEqual(GSGetVar(0,"%s"),1))' % flag]),
          'action': ('%s give' % qid, ['GSSetVar(0,"%s",1)' % flag, 'Sleep(%d)' % delay,
                                       'GSSetVarMax(0,"%s",1)' % var, 'GSSetVarMax(0,"%s.1",1)' % var])},
-        {'check': ('%s in place' % qid, ['IsEqual(GSGetVar(0,"%s"),1)' % var,
+        {'start': True, 'check': ('%s in place' % qid, ['IsEqual(GSGetVar(0,"%s"),1)' % var,
                                          'IsLess(DistanceUnitPoint(GetUnitOfPlayer(0,0),%g,%g),%g)'
                                          % (spot[0], spot[1], radius)]),
          'action': ('%s done' % qid, ['GSSetVarMax(0,"%s.1",2)' % var, 'GSSetVarMax(0,"%s",2)' % var,

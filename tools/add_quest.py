@@ -22,10 +22,10 @@ def build(game, out, hut_xy=(72.0, 140.0), hut_r=2.5, exp=100):
         if not os.path.exists(p):
             shutil.copy(os.path.join(game, 'Res', r), p)
     chains = [
-        {'check': ('Q99 start', ['Not(IsEqual(GSGetVar(0,"Q99S"),1))']),
+        {'start': True, 'check': ('Q99 start', ['Not(IsEqual(GSGetVar(0,"Q99S"),1))']),
          'action': ('Q99 give', ['GSSetVar(0,"Q99S",1)', 'Sleep(60)',
                                  'GSSetVarMax(0,"%s",1)' % VAR, 'GSSetVarMax(0,"%s.1",1)' % VAR])},
-        {'check': ('Q99 in hut', ['IsEqual(GSGetVar(0,"%s"),1)' % VAR,
+        {'start': True, 'check': ('Q99 in hut', ['IsEqual(GSGetVar(0,"%s"),1)' % VAR,
                                   'IsLess(DistanceUnitPoint(GetUnitOfPlayer(0,0),%g,%g),%g)' % (hut_xy + (hut_r,))]),
          'action': ('Q99 done', ['GSSetVarMax(0,"%s.1",2)' % VAR, 'GSSetVarMax(0,"%s",2)' % VAR,
                                  'QuestComplete(0,"%s")' % QID])},
