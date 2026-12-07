@@ -150,6 +150,9 @@ class MainWindow(QMainWindow):
         menu_action = QAction('Зона главного меню', self)
         menu_action.triggered.connect(self._open_menu_zone)
         bar.addAction(menu_action)
+        tod_action = QAction('Время суток...', self)
+        tod_action.triggered.connect(self._open_daylight)
+        bar.addAction(tod_action)
         filter_action = QAction('Фильтр объектов...', self)
         filter_action.triggered.connect(self._open_object_filter)
         bar.addAction(filter_action)
@@ -211,7 +214,7 @@ class MainWindow(QMainWindow):
                      'Новый объект из .obj', 'Модели .obj')),
         ('Ландшафт', ('Кисть: поднять', 'Кисть: опустить', 'Кисть: сгладить', 'Кисть: выровнять', '-',
                       'Кисть: плитки', 'Кисть: вода', 'Кисть: убрать воду')),
-        ('Вид', ('Вид сверху', 'Фильтр объектов', 'Свет/звуки/частицы', 'Убрать модели', '-', 'Анимация', 'Нагрузка зоны')),
+        ('Вид', ('Вид сверху', 'Время суток', 'Фильтр объектов', 'Свет/звуки/частицы', 'Убрать модели', '-', 'Анимация', 'Нагрузка зоны')),
         ('Карты и зоны', ('Глобальная карта', 'Зоны: подземелье', 'Мини-карта', 'Граф ИИ', '-', 'Сделать вход', 'Сделать выход')),
         ('Предметы и база', ('Предметы', 'База данных', 'Эффекты и заклинания')),
         ('Квесты и диалоги', ('Квест / брифинг', 'Квест (дойти', '-', 'Когда доступен диалог', 'Диалоги', '-',
@@ -266,6 +269,11 @@ class MainWindow(QMainWindow):
         if not path:
             return
         self._load_zone(path)
+
+    def _open_daylight(self):
+        from daylight_dialog import DaylightDialog
+        self._tod_dialog = DaylightDialog(self.viewport, self)
+        self._tod_dialog.show()
 
     def _open_object_filter(self):
         if self.viewport.mob_doc is None:

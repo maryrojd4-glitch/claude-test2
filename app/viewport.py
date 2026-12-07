@@ -5,6 +5,7 @@ object placement (requirement: see real terrain in 3D, but still be able
 to work like a map from above when needed).
 """
 import os
+import daylight
 import math
 import time
 
@@ -1257,6 +1258,12 @@ class Viewport(QOpenGLWidget):
         for _ in range(8):
             if not gl.glGetError():
                 break
+        tod = getattr(self, 'time_of_day', None)
+        if tod is not None:
+            lt = daylight.lighting(tod)
+            gl.glClearColor(*lt['sky'])
+        else:
+            gl.glClearColor(0.53, 0.72, 0.90, 1.0)
         gl.glClear(gl.GL_COLOR_BUFFER_BIT | gl.GL_DEPTH_BUFFER_BIT)
 
         w, h = max(self.width(), 1), max(self.height(), 1)
@@ -1270,6 +1277,15 @@ class Viewport(QOpenGLWidget):
         glu.gluLookAt(ex, ey, ez,
                       self.target[0], self.target[1], self.target[2],
                       0.0, 1.0, 0.0)
+
+        if tod is not None:
+            gl.glLightfv(gl.GL_LIGHT0, gl.GL_POSITION, lt['dir'])
+            gl.glLightfv(gl.GL_LIGHT0, gl.GL_DIFFUSE, lt['diffuse'])
+            gl.glLightfv(gl.GL_LIGHT0, gl.GL_AMBIENT, lt['ambient'])
+        else:
+            gl.glLightfv(gl.GL_LIGHT0, gl.GL_POSITION, (0.3, 1.0, 0.5, 0.0))
+            gl.glLightfv(gl.GL_LIGHT0, gl.GL_DIFFUSE, (1.0, 1.0, 0.95, 1.0))
+            gl.glLightfv(gl.GL_LIGHT0, gl.GL_AMBIENT, (0.35, 0.35, 0.4, 1.0))
 
         if self.terrain is not None:
             self.terrain.draw()
@@ -1460,6 +1476,11 @@ class Viewport(QOpenGLWidget):
                 if best_margin_t is None or t < best_margin_t:
                     best_margin_hit, best_margin_t = inst, t
         return best or best_margin_hit
+
+    def set_time_of_day(self, hour):
+        """Предпросмотр освещения: hour 0..24 или None (обычный свет)."""
+        self.time_of_day = hour
+        self.update()
 
     def set_object_filter(self, kinds=None, text=''):
         """Скрывает объекты, не подходящие под фильтр (только показ, в файл ничего не пишется).
