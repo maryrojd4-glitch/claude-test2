@@ -5,7 +5,7 @@ from conftest import GAME
 
 SHOTS = os.environ.get('SHOT_DIR', '/tmp/shots')
 os.makedirs(SHOTS, exist_ok=True)
-CASES = (('zone4', 'DragonGreenM12'), ('zone17', 'DragonBlueM14'), ('zone17', 'DragonBrownM16'))
+CASES = (('zone1', 'DgunDragon'), ('zone4', 'Dgun Dragon 00'), ('zone20', 'DgunNewDragon00'), ('zone4', 'DgunDragon02'))
 
 
 @pytest.mark.parametrize('zone,name', CASES)
@@ -25,4 +25,4 @@ def test_dragon(zone, name):
     v.distance, v.pitch, v.yaw = 10, 15, 30
     for _ in range(10):
         app.processEvents()
-    v.grabFramebuffer().save(os.path.join(SHOTS, 'dragon_%s.png' % name))
+    v.grabFramebuffer().save(os.path.join(SHOTS, 'dragon_%s.png' % name.replace(' ', '_')))
