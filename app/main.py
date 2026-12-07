@@ -150,6 +150,9 @@ class MainWindow(QMainWindow):
         menu_action = QAction('Зона главного меню', self)
         menu_action.triggered.connect(self._open_menu_zone)
         bar.addAction(menu_action)
+        filter_action = QAction('Фильтр объектов...', self)
+        filter_action.triggered.connect(self._open_object_filter)
+        bar.addAction(filter_action)
         ai_action = QAction('Граф ИИ (проходимость)...', self)
         ai_action.triggered.connect(self._open_ai_graph)
         bar.addAction(ai_action)
@@ -205,7 +208,7 @@ class MainWindow(QMainWindow):
                      'Новый объект из .obj', 'Модели .obj')),
         ('Ландшафт', ('Кисть: поднять', 'Кисть: опустить', 'Кисть: сгладить', 'Кисть: выровнять', '-',
                       'Кисть: плитки', 'Кисть: вода', 'Кисть: убрать воду')),
-        ('Вид', ('Вид сверху', 'Свет/звуки/частицы', 'Убрать модели', '-', 'Анимация', 'Нагрузка зоны')),
+        ('Вид', ('Вид сверху', 'Фильтр объектов', 'Свет/звуки/частицы', 'Убрать модели', '-', 'Анимация', 'Нагрузка зоны')),
         ('Карты и зоны', ('Глобальная карта', 'Зоны: подземелье', 'Граф ИИ', '-', 'Сделать вход', 'Сделать выход')),
         ('Предметы и база', ('Предметы', 'База данных', 'Эффекты и заклинания')),
         ('Квесты и диалоги', ('Квест / брифинг', 'Квест (дойти', '-', 'Когда доступен диалог', 'Диалоги', '-',
@@ -260,6 +263,14 @@ class MainWindow(QMainWindow):
         if not path:
             return
         self._load_zone(path)
+
+    def _open_object_filter(self):
+        if self.viewport.mob_doc is None:
+            QMessageBox.information(self, 'Фильтр объектов', 'Сначала откройте объекты зоны (.mob).')
+            return
+        from object_filter_dialog import ObjectFilterDialog
+        self._filter_dialog = ObjectFilterDialog(self.viewport, self)
+        self._filter_dialog.show()
 
     def _open_ai_graph(self):
         if self.viewport.mob_doc is None:

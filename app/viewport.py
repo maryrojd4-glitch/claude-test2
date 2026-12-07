@@ -578,6 +578,8 @@ class FigureInstance:
         gl.glEnd()
 
     def draw(self):
+        if getattr(self, 'hidden', False):
+            return
         gl.glPushMatrix()
         # Figures are authored with Z-up, X/Y in the model's own plane;
         # the viewport uses Y-up world space (see TerrainMesh), so swap
@@ -1458,6 +1460,25 @@ class Viewport(QOpenGLWidget):
                 if best_margin_t is None or t < best_margin_t:
                     best_margin_hit, best_margin_t = inst, t
         return best or best_margin_hit
+
+    def set_object_filter(self, kinds=None, text=''):
+        """Скрывает объекты, не подходящие под фильтр (только показ, в файл ничего не пишется).
+        kinds -- набор видов (object/unit/lever/... ) или None = все; text -- часть имени/шаблона/ID."""
+        text = (text or '').strip().lower()
+        shown = 0
+        for insts in list(self.obj_instances.values()):
+            for inst in insts:
+                o = inst.scene_obj
+                ok = (kinds is None or o.kind in kinds)
+                if ok and text:
+                    ok = text in ('%s %s %s' % (o.name or '', o.template or '', o.nid if o.nid is not None else '')).lower()
+                if o.kind in mob_scene.MARKER_KINDS and not self.show_markers:
+                    ok = False
+                inst.hidden = not ok
+                shown += 1 if ok else 0
+        self._filter_active = kinds is not None or bool(text)
+        self.update()
+        return shown
 
     def set_markers_visible(self, visible):
         """Shows/hides light, sound, particle and trap markers (hidden ones
