@@ -448,6 +448,10 @@ class MainWindow(QMainWindow):
         else:
             notes.append('Папка Res не найдена рядом с Maps — проверки моделей, текстур и юнитов пропущены.')
         issues += validator.validate_mob_doc(doc, res, names or None)
+        try:
+            issues += validator.validate_extra(doc.path)
+        except Exception as ex:
+            notes.append('доп. проверки (границы, AI-граф, скрипт) не выполнены: %s' % ex)
         for mq in sorted(maps_dir.glob('*.mq')):
             issues += validator.validate_mq_file(str(mq))
         header = 'Проверено: текущая зона (с несохранёнными правками) и все .mq в папке карты.'
