@@ -16,6 +16,7 @@ import eidb_schema as S
 import fig_parser
 import items_info as I
 import mmp_writer
+import texture_io
 import new_object
 import viewport as V
 
@@ -64,7 +65,8 @@ class ItemsDialog(QDialog):
         row = QHBoxLayout()
         for text, fn in (('Скопировать имя для награды/лута', self._copy_name),
                          ('Новый предмет (копия этого)…', self._new),
-                         ('Заменить текстуру (PNG)…', self._replace_texture)):
+                         ('Заменить текстуру (PNG/DDS/MMP)…', self._replace_texture),
+                         ('Сохранить текстуру (PNG/DDS/MMP)…', self._export_texture)):
             b = QPushButton(text); b.clicked.connect(fn); row.addWidget(b)
         mid.addLayout(row)
         rrow = QHBoxLayout()
@@ -319,14 +321,15 @@ class ItemsDialog(QDialog):
         fig, tex = I.model_names(self.bid, d)
         if not tex:
             self.status.setText('У этого предмета нет модели/текстуры.'); return
-        path, _ = QFileDialog.getOpenFileName(self, 'PNG вместо «%s»' % tex, '', 'PNG (*.png)')
+        path, _ = QFileDialog.getOpenFileName(self, 'Текстура вместо «%s»' % tex, '',
+                                              'Текстуры (*.png *.dds *.mmp);;PNG (*.png);;DDS (*.dds);;MMP (*.mmp)')
         if not path:
             return
         try:
             old = I.read_res(self.res / 'textures.res', tex)
             import mmp_parser
             w, h, _ = mmp_parser.parse(old).rgba_mip0()
-            im = Image.open(path).convert('RGBA').resize((w, h), Image.LANCZOS)
+            im = texture_io.load_image(path).resize((w, h), Image.LANCZOS)
             new_object.add_texture(str(self.res / 'textures.res'), tex[:-4], mmp_writer.write_mmp(im, 'argb8'))
         except Exception as ex:
             self.status.setText('Ошибка: %s' % ex); return
@@ -336,6 +339,33 @@ class ItemsDialog(QDialog):
         self.status.setText('Текстура «%s» заменена (копия — textures.res.bak).%s' % (
             tex, ' Её используют ещё %d предм. — они изменятся тоже; для отдельного вида сделайте «Новый предмет».'
             % (shared - 1) if shared > 1 else ''))
+
+    def _export_texture(self):
+        idx = self.current_index()
+        if idx is None:
+            return
+        fig, tex = I.model_names(self.bid, self.db.row_dict(self.bid, idx))
+        if not tex:
+            self.status.setText('У этого предмета нет текстуры.'); return
+        path, flt = QFileDialog.getSaveFileName(
+            self, 'Сохранить текстуру «%s»' % tex, tex[:-4] + '.png',
+            'PNG (*.png);;DDS (*.dds);;MMP (*.mmp);;Все три формата (имя без расширения)')
+        if not path:
+            return
+        try:
+            im = texture_io.mmp_to_image(I.read_res(self.res / 'textures.res', tex))
+            if flt.startswith('Все три'):
+                base = path.rsplit('.', 1)[0] if path.lower().endswith(('.png', '.dds', '.mmp')) else path
+                texture_io.export_all(im, base)
+                self.status.setText('Сохранено: %s.png, .dds, .mmp (%d×%d).' % (base, im.width, im.height))
+            else:
+                ext = {'PNG': '.png', 'DDS': '.dds', 'MMP': '.mmp'}[flt.split(' ')[0]]
+                if not path.lower().endswith(ext):
+                    path += ext
+                n = texture_io.save_image(im, path)
+                self.status.setText('Сохранено: %s (%d×%d, %d байт).' % (path, im.width, im.height, n))
+        except Exception as ex:
+            self.status.setText('Ошибка: %s' % ex)
 
     def _save(self):
         try:
