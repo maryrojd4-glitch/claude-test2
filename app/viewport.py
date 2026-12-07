@@ -1279,6 +1279,55 @@ class Viewport(QOpenGLWidget):
             self._draw_brush_ring()
         self._draw_patrols()
         self._draw_zone_exits()
+        self._draw_ai_overlay()
+
+    def set_ai_overlay(self, rgba, alpha=0.45):
+        """rgba: (h, w, 4) цвета клеток AI-графа (клетка = 4 ед.) или None, чтобы убрать наложение."""
+        if rgba is not None:
+            rgba = rgba.copy()
+            rgba[..., 3] *= alpha
+        self._ai_overlay = None if rgba is None else (rgba, alpha)
+        if getattr(self, '_ai_list', None) is not None:
+            self._ai_trash = getattr(self, '_ai_trash', []) + [self._ai_list]
+        self._ai_list = None          # пересоздать список отрисовки
+        self.update()
+
+    def _draw_ai_overlay(self):
+        for lst in getattr(self, '_ai_trash', []):
+            gl.glDeleteLists(lst, 1)
+        self._ai_trash = []
+        ov = getattr(self, '_ai_overlay', None)
+        if ov is None or self.terrain is None:
+            return
+        rgba, alpha = ov
+        if getattr(self, '_ai_list', None) is None:
+            lst = gl.glGenLists(1)
+            gl.glNewList(lst, gl.GL_COMPILE)
+            hh, ww = rgba.shape[:2]
+            hf = self.terrain.height_at_world
+            c = 4.0
+            gl.glBegin(gl.GL_QUADS)
+            for y in range(hh):
+                for x in range(ww):
+                    col = rgba[y, x]
+                    if col[3] <= 0:
+                        continue
+                    gl.glColor4f(float(col[0]), float(col[1]), float(col[2]), float(col[3]))
+                    x0, y0, x1, y1 = x * c, y * c, x * c + c, y * c + c
+                    for xx, yy in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
+                        gl.glVertex3f(xx, hf(xx, yy) + 0.12, yy)
+            gl.glEnd()
+            gl.glEndList()
+            self._ai_list = lst
+        gl.glDisable(gl.GL_LIGHTING)
+        gl.glDisable(gl.GL_TEXTURE_2D)
+        gl.glEnable(gl.GL_BLEND)
+        gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
+        gl.glDepthMask(gl.GL_FALSE)
+        gl.glColor4f(1, 1, 1, 1)
+        gl.glCallList(self._ai_list)
+        gl.glDepthMask(gl.GL_TRUE)
+        gl.glDisable(gl.GL_BLEND)
 
     def set_zone_exits(self, exits):
         """exits: list of (label, kind, x1, y1, x2, y2), kind 'deploy' (green) or 'remove' (orange).

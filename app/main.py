@@ -150,6 +150,9 @@ class MainWindow(QMainWindow):
         menu_action = QAction('Зона главного меню', self)
         menu_action.triggered.connect(self._open_menu_zone)
         bar.addAction(menu_action)
+        ai_action = QAction('Граф ИИ (проходимость)...', self)
+        ai_action.triggered.connect(self._open_ai_graph)
+        bar.addAction(ai_action)
         items_action = QAction('Предметы...', self)
         items_action.triggered.connect(self._open_items)
         bar.addAction(items_action)
@@ -203,7 +206,7 @@ class MainWindow(QMainWindow):
         ('Ландшафт', ('Кисть: поднять', 'Кисть: опустить', 'Кисть: сгладить', 'Кисть: выровнять', '-',
                       'Кисть: плитки', 'Кисть: вода', 'Кисть: убрать воду')),
         ('Вид', ('Вид сверху', 'Свет/звуки/частицы', 'Убрать модели', '-', 'Анимация', 'Нагрузка зоны')),
-        ('Карты и зоны', ('Глобальная карта', 'Зоны: подземелье', '-', 'Сделать вход', 'Сделать выход')),
+        ('Карты и зоны', ('Глобальная карта', 'Зоны: подземелье', 'Граф ИИ', '-', 'Сделать вход', 'Сделать выход')),
         ('Предметы и база', ('Предметы', 'База данных', 'Эффекты и заклинания')),
         ('Квесты и диалоги', ('Квест / брифинг', 'Квест (дойти', '-', 'Когда доступен диалог', 'Диалоги', '-',
                               'Проверить мод')),
@@ -257,6 +260,14 @@ class MainWindow(QMainWindow):
         if not path:
             return
         self._load_zone(path)
+
+    def _open_ai_graph(self):
+        if self.viewport.mob_doc is None:
+            QMessageBox.information(self, 'Граф ИИ', 'Сначала откройте объекты зоны (.mob) — граф лежит в нём.')
+            return
+        from ai_graph_dialog import AiGraphDialog
+        self._ai_dialog = AiGraphDialog(self.viewport, self)
+        self._ai_dialog.show()
 
     def _open_menu_zone(self):
         """Зона главного меню: Maps/zonemainmenunew.mpr + .mob (имена зашиты в game.exe)."""
