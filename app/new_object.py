@@ -354,6 +354,37 @@ def read_obj_parts(path, groups, material_uv):
     return {n: (d['pos'], d['uvs'], d['tris']) for n, d in parts.items()}
 
 
+def read_obj_parts_meta(path, groups):
+    """Как read_obj_parts, но без UV: {object: (positions, tris[(a, b, c)], [(object, material)] на каждый треугольник)}."""
+    pos, cur, mat, parts = [], None, None, {}
+    for line in open(path, encoding='utf-8', errors='replace'):
+        c = line[:2]
+        if c == 'v ':
+            p = line.split()
+            pos.append((float(p[1]), float(p[2]), float(p[3])))
+        elif c == 'o ':
+            cur = line[2:].strip()
+            if cur in groups:
+                parts[cur] = {'pos': [], 'map': {}, 'tris': [], 'meta': []}
+        elif line.startswith('usemtl'):
+            mat = line.split(None, 1)[1].strip()
+        elif c == 'f ' and cur in parts:
+            d = parts[cur]
+            corners = []
+            for tok in line.split()[1:]:
+                vi = int(tok.split('/')[0])
+                vi = vi - 1 if vi > 0 else len(pos) + vi
+                li = d['map'].get(vi)
+                if li is None:
+                    li = d['map'][vi] = len(d['pos'])
+                    d['pos'].append(pos[vi])
+                corners.append(li)
+            for k in range(1, len(corners) - 1):
+                d['tris'].append((corners[0], corners[k], corners[k + 1]))
+                d['meta'].append((cur, mat))
+    return {n: (d['pos'], d['tris'], d['meta']) for n, d in parts.items()}
+
+
 def make_model_entries_multi(template, parts, root, open_parts=None):
     """parts: {part_name: (pos, uv, tris)} already in game coordinates. `root` becomes the hierarchy root,
     all others hang off it (the layout of the game's own static buildings: base + wallNN/door/...)."""

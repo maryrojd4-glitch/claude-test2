@@ -5,6 +5,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'app'))
 import new_object as N
 import mmp_writer
+import hut_textures as HT
 
 game, out, hut = sys.argv[1:4]
 X, Y, YAW = (float(sys.argv[i]) if len(sys.argv) > i else d for i, d in ((4, 70.0), (5, 140.0), (6, 0.0)))
@@ -23,22 +24,39 @@ GROUPS = {
     'door': ['door_Cube.023'],          # becomes its own openable model (template hunthdoor, a LEVER)
 }
 colors = N.read_mtl_colors(mtl)
-img, centres = N.palette_texture(colors)
+atlas, pal_uv = HT.build_atlas(colors)
+img = atlas
 need = {o for v in GROUPS.values() for o in v}
-raw = N.read_obj_parts(obj, need, centres)
+raw = N.read_obj_parts_meta(obj, need)
 missing = need - set(raw)
 assert not missing, missing
-merged = {}
+merged, metas = {}, {}
 for part, objs in GROUPS.items():
-    pos, uvs, tris = [], [], []
+    pos, tris, meta = [], [], []
     for o in objs:
-        p, u, t = raw[o]
-        po, uo = len(pos), len(uvs)
+        p, t, m = raw[o]
+        po = len(pos)
         pos += p
-        uvs += u
-        tris += [[(a + po, b + uo) for a, b in tri] for tri in t]
-    merged[part] = (pos, uvs, tris)
+        tris += [[(a + po, 0), (b + po, 0), (c + po, 0)] for a, b, c in t]
+        meta += m
+    merged[part] = (pos, [(0.0, 0.0)], tris)
+    metas[part] = meta
 parts, scale, size = N.transform_parts(merged, HEIGHT)
+parts = {n: HT.retexture(p, t, metas[n], n, pal_uv) for n, (p, _u, t) in parts.items()}
+for n in list(parts):
+    pieces = HT.split_part(*parts[n])
+    if len(pieces) > 1:
+        del parts[n]
+        k = 0
+        for i, pc in enumerate(pieces):
+            nm = n
+            if i:
+                while True:
+                    nm = 'wall%02d' % (2 + k) if n.startswith('wall') else '%s%d' % (n, i)
+                    k += 1
+                    if nm not in parts and nm not in GROUPS:
+                        break
+            parts[nm] = pc
 print('scale %.3f, size %.1f x %.1f x %.1f m' % (scale, *size))
 for n, (p, u, t) in parts.items():
     print('  part %-7s %6d vertices %6d triangles' % (n, len(p), len(t)))
