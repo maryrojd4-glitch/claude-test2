@@ -1,8 +1,7 @@
 """Пересобрать ID_AIGRAPH карты из её рельефа и объектов (КОПИЯ .mob, оригинал не трогается).
 
-Записываются веса рёбер всех 8 слоёв и позиции представителей клеток. Массив `val`
-(по одному u16 на клетку, смысл не расшифрован) остаётся из оригинала -- для новой карты
-его нужно будет решить отдельно.
+Записываются веса рёбер всех 8 слоёв, позиции представителей клеток и массив `val` (номера связных областей,
+см. ai_graph.component_labels).
 Использование: python ai_graph_export.py <game_dir> <zone> <out.mob>
 """
 import os
@@ -46,6 +45,10 @@ def export(game, zone, out_path):
             for x in range(g.w):
                 row[x] = packed[(x, y)]
             g.nib[r] = struct.unpack('<%dH' % (g.w // 2), bytes(row))
+    for L in built:
+        labels = A.component_labels(g, L)
+        for y in range(g.h):
+            g.val[L * g.h + y] = labels[y]
     ai.payload = A.encode(g)
     open(out_path, 'wb').write(M.write_chunks(fields))
     ai.payload = None

@@ -33,3 +33,19 @@ def test_graph_vs_original():
         raw = b''.join(struct.pack('<H', v) for v in g.nib[L * g.h + y])
         ok += sum(raw[x] == packed[(x, y)] for x in range(g.w))
     assert ok > 0.85 * g.w * g.h        # позиции представителей клеток (сейчас ~93 %)
+
+
+def test_component_labels_match_original_val():
+    import os
+    import numpy as np
+    g_dir = os.environ.get('GAME_DIR')
+    if not g_dir or not os.path.isfile(os.path.join(g_dir, 'Maps', 'zone1.mob')):
+        return
+    import ai_graph as A
+    import mob_parser as M
+    f, _ = M.parse_mob_file(os.path.join(g_dir, 'Maps', 'zone1.mob'))
+    g = A.decode([x for x in f if x.name == 'ID_AIGRAPH'][0].payload)
+    for L in (0, 3, 7):
+        mine = np.array(A.component_labels(g, L))
+        orig = np.array([g.val[L * g.h + y] for y in range(g.h)])
+        assert (mine == orig).mean() > 0.99
