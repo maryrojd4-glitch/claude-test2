@@ -480,6 +480,7 @@ class MainWindow(QMainWindow):
         issues += validator.validate_mob_doc(doc, res, names or None)
         try:
             issues += validator.validate_extra(doc.path)
+            issues += validator.validate_scripts(doc.path)
         except Exception as ex:
             notes.append('доп. проверки (границы, AI-граф, скрипт) не выполнены: %s' % ex)
         for mq in sorted(maps_dir.glob('*.mq')):

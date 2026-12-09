@@ -178,3 +178,39 @@ def validate_extra(mob_path, mpr_path=None, label=None):
                 if end not in nodes:
                     issues.append(Issue(ERROR, label, 'Скрипт: связь ведёт в несуществующий узел %s' % end))
     return issues
+
+
+def validate_scripts(mob_path, label=None, catalog=None):
+    """Команды визуальных скриптов против каталога команд (см. script_catalog): неизвестное имя и неверное число
+    аргументов у штатной команды -- предупреждения (на 99 оригинальных .mob: одно замечание про GSSetVar с двумя
+    аргументами в zone14 -- видимо, ошибка самого оригинала). Без каталога проверка пропускается."""
+    import difflib
+    import re
+    import script_catalog
+    cat = catalog or script_catalog.load()
+    if cat is None:
+        return []
+    label = label or os.path.basename(mob_path)
+    with open(mob_path, 'rb') as fh:
+        fields = mob_parser.parse_chunks(fh.read())
+    texts = [f.value for f in _walk(fields) if f.name == 'ID_VSS_COMMANDS' and isinstance(f.value, str)]
+    texts += [f.value for f in _walk(fields) if f.name == 'ID_VSS_TITLE' and isinstance(f.value, str)]
+    declared = {m.group(1).lower() for t in texts for m in re.finditer(r'(?:Script|DeclareScript)\s+([A-Za-z_]\w*)', t)}
+    declared |= {t.strip().lower() for t in texts}
+    seen, issues = set(), []
+    for t in texts:
+        for name, n in script_catalog.calls(t):
+            low = name.lower()
+            c = cat.native.get(low)
+            if c is None:
+                if not cat.known(name) and low not in declared and low not in ('if', 'for', 'then') and ('u', low) not in seen:
+                    seen.add(('u', low))
+                    near = difflib.get_close_matches(low, list(cat.native) + list(cat.addon), 1, 0.82)
+                    if near:      # только похожие на настоящую команду: имена скриптов из других файлов -- не ошибка
+                        issues.append(Issue(WARN, label, 'Скрипт: неизвестная команда «%s», возможно опечатка в «%s»'
+                                            % (name, (cat.native.get(near[0]) or cat.addon[near[0]])['name'])))
+            elif n != len(c['parameters']) and ('a', low, n) not in seen:
+                seen.add(('a', low, n))
+                issues.append(Issue(WARN, label, 'Скрипт: %s вызвана с %d аргументами, по каталогу нужно %d (%s)'
+                                    % (name, n, len(c['parameters']), c['signature'])))
+    return issues
