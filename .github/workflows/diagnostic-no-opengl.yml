@@ -1,0 +1,54 @@
+name: diagnostic-no-opengl
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - diagnostic/no-opengl-test
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out diagnostic branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: app/requirements.txt
+      - name: Install dependencies
+        working-directory: app
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+      - name: Build diagnostic executable
+        working-directory: app
+        run: |
+          pyinstaller --noconfirm --clean --console --onedir --name ModMaker_No_OpenGL --paths . --hidden-import=viewport --collect-all PySide6 main.py
+      - name: Self-test without loading OpenGL
+        working-directory: app
+        shell: pwsh
+        run: |
+          $env:MODMAKER_NO_GL = "1"
+          $env:MODMAKER_SELFTEST = "1"
+          & ".\\dist\\ModMaker_No_OpenGL\\ModMaker_No_OpenGL.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Diagnostic executable self-test failed with exit code $LASTEXITCODE" }
+      - name: Prepare portable archive
+        working-directory: app
+        shell: pwsh
+        run: |
+          @'
+          @echo off
+          set MODMAKER_NO_GL=1
+          "%~dp0ModMaker_No_OpenGL.exe" %*
+          '@ | Set-Content -Encoding ASCII "dist\\ModMaker_No_OpenGL\\Run_No_OpenGL.bat"
+          Compress-Archive -Path "dist\\ModMaker_No_OpenGL\\*" -DestinationPath "ModMaker_No_OpenGL.zip" -Force
+      - name: Upload diagnostic build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ModMaker_No_OpenGL
+          path: app/ModMaker_No_OpenGL.zip
+          if-no-files-found: error
+          retention-days: 14
