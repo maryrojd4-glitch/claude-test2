@@ -9,15 +9,18 @@ import daylight
 import math
 import time
 
-from OpenGL import GL as gl
-from OpenGL import GLU as glu
 from PySide6.QtCore import Qt, QPoint, QTimer, Signal
 from PySide6.QtGui import QSurfaceFormat
-# Diagnostic mode: replace the GL viewport with a plain QWidget.
-# This lets us test map parsing without creating an OpenGL context or drawing.
-if os.environ.get('MODMAKER_NO_GL') == '1':
+# Diagnostic mode: do not even import PyOpenGL and use a plain QWidget.
+# This isolates map/database parsing from graphics-driver initialization.
+_NO_GL = os.environ.get('MODMAKER_NO_GL') == '1'
+if _NO_GL:
+    gl = None
+    glu = None
     from PySide6.QtWidgets import QWidget as _ViewportBase
 else:
+    from OpenGL import GL as gl
+    from OpenGL import GLU as glu
     from PySide6.QtOpenGLWidgets import QOpenGLWidget as _ViewportBase
 
 from pathlib import Path
