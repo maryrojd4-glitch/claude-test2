@@ -19,6 +19,13 @@ import os
 import sys
 from pathlib import Path
 
+# Keep the app directory on sys.path in source runs and frozen builds.
+# PyInstaller's analysis and the self-test must resolve sibling modules
+# such as viewport.py from the same directory as this entry point.
+_APP_DIR = str(Path(__file__).resolve().parent)
+if _APP_DIR not in sys.path:
+    sys.path.insert(0, _APP_DIR)
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QInputDialog, QLabel, QMainWindow, QMessageBox, QStatusBar,
