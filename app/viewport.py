@@ -1218,6 +1218,10 @@ class Viewport(_ViewportBase):
         """Frees compiled display lists (figures, optionally terrain).
         Needs the widget's GL context; if it is not available yet the
         lists simply do not exist yet / die with the context."""
+        # The diagnostic QWidget has no OpenGL context. Do not call any
+        # GL resource cleanup routines in this mode.
+        if _NO_GL:
+            return
         try:
             self.makeCurrent()
         except Exception:
