@@ -23,11 +23,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pyinstaller
-      - name: Verify source module discovery
+      - name: Compile and verify no-OpenGL imports
         working-directory: app
         shell: pwsh
         run: |
-          python -c "import os, sys, viewport; print('cwd=', os.getcwd()); print('viewport=', viewport.__file__); print('sys.path=', sys.path)"
+          python -m compileall -q .
+          $env:MODMAKER_NO_GL = "1"
+          python -c "import os, sys, viewport; from PySide6.QtWidgets import QWidget; print('cwd=', os.getcwd()); print('viewport=', viewport.__file__); assert viewport.gl is None and viewport.glu is None; assert issubclass(viewport.Viewport, QWidget); print('NO-OPENGL IMPORT CHECK OK')"
       - name: Build diagnostic executable
         working-directory: app
         run: |
