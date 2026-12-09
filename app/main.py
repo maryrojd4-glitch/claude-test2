@@ -801,9 +801,14 @@ def main():
     # Optional: load a map straight from the command line, e.g.
     #   python main.py "C:\...\Maps\zonemainmenunew.mpr"
     if os.environ.get('MODMAKER_SELFTEST'):
-        # used by the build check: window opens, bundled data files are present, then quit
+        # Used by the build check: the window opens and bundled data is readable.
         import eidb_schema
         eidb_schema.Schema()
+        if os.environ.get('MODMAKER_NO_GL') == '1':
+            import viewport
+            from PySide6.QtWidgets import QWidget
+            assert viewport.gl is None and viewport.glu is None, 'PyOpenGL was imported in no-GL mode'
+            assert isinstance(win.viewport, QWidget), 'Diagnostic viewport is not a plain QWidget'
         from PySide6.QtCore import QTimer
         QTimer.singleShot(1500, app.quit)
         code = app.exec()
