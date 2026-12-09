@@ -735,7 +735,8 @@ class Viewport(_ViewportBase):
     def __init__(self, parent=None):
         fmt = _surface_format()
         super().__init__(parent)
-        if hasattr(self, 'setFormat'):\n            self.setFormat(fmt)
+        if hasattr(self, 'setFormat'):
+            self.setFormat(fmt)
 
         self.terrain = None  # TerrainMesh
         self.figures = []    # list[FigureInstance]
