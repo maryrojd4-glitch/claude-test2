@@ -1,0 +1,3 @@
+Таблицы команд MOB-скриптов (commands.json, addon.json, help.tsv, addon-help.tsv) взяты из проекта
+Malachite (Мастерская квестов) -- https://github.com/Samolleg/Malachite, автор Samolleg.
+Включены с разрешения автора. Благодарим автора за проверенный каталог команд и русские описания.

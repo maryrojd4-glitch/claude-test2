@@ -21,7 +21,7 @@ jobs:
         shell: bash
         run: |
           pyinstaller --noconfirm --windowed --name ModMaker --paths app \
-            --add-data "app/dbformat;dbformat" \
+            --add-data "app/dbformat;dbformat" --add-data "app/malachite_data;malachite_data" \
             --collect-submodules OpenGL --hidden-import OpenGL.platform.win32 \
             app/main.py
           ls dist/ModMaker | head -20
@@ -32,7 +32,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           pyinstaller --noconfirm --console --name ModMakerDebug --paths app \
-            --add-data "app/dbformat;dbformat" \
+            --add-data "app/dbformat;dbformat" --add-data "app/malachite_data;malachite_data" \
             --collect-submodules OpenGL --hidden-import OpenGL.platform.win32 \
             --distpath dbg app/main.py > /dev/null 2>&1
           timeout 90 ./dbg/ModMakerDebug/ModMakerDebug.exe 2>&1 | tee selftest.txt

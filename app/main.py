@@ -150,6 +150,12 @@ class MainWindow(QMainWindow):
         menu_action = QAction('Зона главного меню', self)
         menu_action.triggered.connect(self._open_menu_zone)
         bar.addAction(menu_action)
+        shelp_action = QAction('Справочник команд скриптов...', self)
+        shelp_action.triggered.connect(self._open_script_help)
+        bar.addAction(shelp_action)
+        about_action = QAction('О программе и благодарности...', self)
+        about_action.triggered.connect(self._open_about)
+        bar.addAction(about_action)
         tod_action = QAction('Время суток...', self)
         tod_action.triggered.connect(self._open_daylight)
         bar.addAction(tod_action)
@@ -217,8 +223,9 @@ class MainWindow(QMainWindow):
         ('Вид', ('Вид сверху', 'Время суток', 'Фильтр объектов', 'Свет/звуки/частицы', 'Убрать модели', '-', 'Анимация', 'Нагрузка зоны')),
         ('Карты и зоны', ('Глобальная карта', 'Зоны: подземелье', 'Мини-карта', 'Граф ИИ', '-', 'Сделать вход', 'Сделать выход')),
         ('Предметы и база', ('Предметы', 'База данных', 'Эффекты и заклинания')),
-        ('Квесты и диалоги', ('Квест / брифинг', 'Квест (дойти', '-', 'Когда доступен диалог', 'Диалоги', '-',
+        ('Квесты и диалоги', ('Квест / брифинг', 'Квест (дойти', '-', 'Когда доступен диалог', 'Диалоги', 'Справочник команд', '-',
                               'Проверить мод')),
+        ('Справка', ('О программе',)),
     )
     _TOOLBAR_SHORT = (('Открыть карту', 'Карта'), ('Открыть объекты зоны', 'Объекты'),
                       ('Вид сверху', 'Вид сверху'), ('Сохранить рельеф', 'Сохранить рельеф'),
@@ -269,6 +276,15 @@ class MainWindow(QMainWindow):
         if not path:
             return
         self._load_zone(path)
+
+    def _open_script_help(self):
+        from script_help_dialog import ScriptHelpDialog
+        self._shelp = ScriptHelpDialog(self)
+        self._shelp.show()
+
+    def _open_about(self):
+        from about_dialog import AboutDialog
+        AboutDialog(self).exec()
 
     def _open_daylight(self):
         from daylight_dialog import DaylightDialog

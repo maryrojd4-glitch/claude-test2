@@ -1,8 +1,8 @@
 """Каталог команд MOB-скриптов (штатные команды игры + команды аддона) с русскими описаниями.
 
 Данные берутся из проекта Malachite (Data/commands.json, Data/addon.json, Data/help.tsv, Data/addon-help.tsv).
-Мы их не вшиваем (у проекта не указана лицензия): положите папку Data рядом с программой, например
-`malachite_data/`, или укажите путь в переменной MODMAKER_MALACHITE. Без каталога проверка скриптов пропускается."""
+Копия лежит в app/malachite_data (включена с разрешения автора Samolleg, см. NOTICE.txt). Можно подменить своей
+папкой через переменную MODMAKER_MALACHITE."""
 import json
 import os
 import re
@@ -12,7 +12,9 @@ import sys
 def _dirs():
     here = os.path.dirname(os.path.abspath(__file__))
     exe = os.path.dirname(sys.executable)
+    meipass = getattr(sys, '_MEIPASS', '')
     cand = [os.environ.get('MODMAKER_MALACHITE', ''), os.path.join(here, 'malachite_data'),
+            os.path.join(meipass, 'malachite_data') if meipass else '',
             os.path.join(here, '..', 'malachite_data'), os.path.join(exe, 'malachite_data'),
             os.path.join(os.getcwd(), 'malachite_data')]
     return [c for c in cand if c and os.path.isfile(os.path.join(c, 'commands.json'))]

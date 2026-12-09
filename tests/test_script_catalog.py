@@ -12,8 +12,9 @@ def test_calls_counts_args_with_nesting_and_strings():
 
 
 def _cat():
-    d = os.environ.get('MODMAKER_MALACHITE')
-    return S.Catalog(d) if d and os.path.isfile(os.path.join(d, 'commands.json')) else None
+    cat = S.load()
+    assert cat is not None, 'встроенный каталог malachite_data не найден'
+    return cat
 
 
 def test_quest_commands_exist_with_right_arity():
@@ -39,3 +40,21 @@ def test_originals_nearly_clean():
     for p in sorted(glob.glob(os.path.join(g, 'Maps', '*.mob'))):
         n += len(validator.validate_scripts(p, catalog=cat))
     assert n <= 3
+
+
+def test_help_dialog_and_about():
+    import os as _os
+    _os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from script_help_dialog import ScriptHelpDialog
+    from about_dialog import AboutDialog
+    d = ScriptHelpDialog()
+    assert d.list.count() > 250
+    d.search.setText('ловуш')
+    assert 0 < d.list.count() < 20
+    d.search.setText('')
+    items = [d.list.item(i).text() for i in range(d.list.count())]
+    d.list.setCurrentRow(items.index('ActivateTrap'))
+    assert 'ловушк' in d.view.toPlainText() and 'ActivateTrap(' in d.view.toPlainText()
+    assert 'Samolleg' in AboutDialog().findChild(__import__('PySide6.QtWidgets', fromlist=['QTextBrowser']).QTextBrowser).toPlainText()
