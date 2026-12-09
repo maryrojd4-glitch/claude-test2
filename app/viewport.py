@@ -13,7 +13,12 @@ from OpenGL import GL as gl
 from OpenGL import GLU as glu
 from PySide6.QtCore import Qt, QPoint, QTimer, Signal
 from PySide6.QtGui import QSurfaceFormat
-from PySide6.QtOpenGLWidgets import QOpenGLWidget
+# Diagnostic mode: replace the GL viewport with a plain QWidget.
+# This lets us test map parsing without creating an OpenGL context or drawing.
+if os.environ.get('MODMAKER_NO_GL') == '1':
+    from PySide6.QtWidgets import QWidget as _ViewportBase
+else:
+    from PySide6.QtOpenGLWidgets import QOpenGLWidget as _ViewportBase
 
 from pathlib import Path
 
@@ -721,13 +726,13 @@ def mob_parser_find(rec, name):
     return mob_parser.find_first(rec.children, name)
 
 
-class Viewport(QOpenGLWidget):
+class Viewport(_ViewportBase):
     statusChanged = Signal(str)
 
     def __init__(self, parent=None):
         fmt = _surface_format()
         super().__init__(parent)
-        self.setFormat(fmt)
+        if hasattr(self, 'setFormat'):\n            self.setFormat(fmt)
 
         self.terrain = None  # TerrainMesh
         self.figures = []    # list[FigureInstance]
