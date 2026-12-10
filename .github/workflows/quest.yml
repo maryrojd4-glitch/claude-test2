@@ -20,15 +20,14 @@ jobs:
           gh release download PZ-1 -p '*.zip' -D /tmp/rel
           for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d game_data; done
           GAME_DIR=game_data python tests/test_new_quest.py
-          gh release download hunterhouse-mod -p '*.zip' -D /tmp/hut
-          for z in /tmp/hut/*.zip; do unzip -q -o "$z" -d q_out; done
-          python tools/add_quest.py q_out q_out
+          mkdir -p q_out/Maps q_out/Res
+          python tools/add_quest.py game_data q_out
           find q_out -name '*.bak' -delete
           cat > q_out/README.txt <<'TXT'
-          Домик охотника + простейший квест «Зайти в дом» (q99g). ТЕСТ, на КОПИИ игры.
-          Файлы: Maps/zone1.mob, Maps/bz21k.*, Camera/bz21k.cam, Res/figures.res, textures.res, database.res, texts.res.
-          Что проверить: через несколько секунд после старта в журнале появляется квест; на карте розовое пятно у домика;
-          при входе в дом квест засчитывается и начисляется опыт (100).
+          Простейший квест «Дойти до развалин» (q99g) на zone1. ТЕСТ, на КОПИЮ игры. Дома здесь нет.
+          Файлы: Maps/zone1.mob, Res/texts.res, Res/database.res.
+          Запуск скопирован с первого квеста зоны (q.gz1g.q0g): квест появляется, когда игрок видит крестьян.
+          Выполнение: подойти к колоннам развалин (около 60.6; 136.2) на расстояние до 6 - начисляется 100 опыта.
           TXT
           cd q_out && zip -qr ../quest.zip . && cd ..
           gh release delete quest-mod -y --cleanup-tag 2>/dev/null || true
