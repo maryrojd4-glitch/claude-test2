@@ -504,8 +504,9 @@ def add_lever_row(database_res, out_path, template, clone_from='stst57', place1=
 
 
 def place_lever_in_mob(mob_path, template, texture, src_mob, src_template='stst57', x=0.0, y=0.0, z=0.0, yaw_deg=0.0,
-                       out_path=None, name=None):
-    """Adds one ID_LEVER (a door) copied from an original door instance found in `src_mob` (door flags, 2 states,
+                       out_path=None, name=None, keep_original=False, complection=(0.0, 0.0, 0.5)):
+    """keep_original=True: the stock door instance is kept as it is (template, texture, parent id), only position/rotation change.
+    Adds one ID_LEVER (a door) copied from an original door instance found in `src_mob` (door flags, 2 states,
     recalc-AI-graph) and re-pointed at the new model."""
     import math
     sfields, _ = mob_parser.parse_mob_file(src_mob)
@@ -525,15 +526,16 @@ def place_lever_in_mob(mob_path, template, texture, src_mob, src_template='stst5
     new = mob_parser.clone_object(base)
     mob_parser.set_field(new, 'ID_NID', new_id)
     mob_parser.set_field(new, 'ID_OBJNAME', name or ('%s-%d' % (template, new_id)))
-    mob_parser.set_field(new, 'ID_OBJTEMPLATE', template)
-    mob_parser.set_field(new, 'ID_PARENTTEMPLATE', template)
-    mob_parser.set_field(new, 'ID_OBJPRIMTXTR', texture)
-    mob_parser.set_field(new, 'ID_OBJSECTXTR', '')
-    mob_parser.set_field(new, 'ID_OBJ_PARENT_ID', 0)
+    if not keep_original:
+        mob_parser.set_field(new, 'ID_OBJTEMPLATE', template)
+        mob_parser.set_field(new, 'ID_PARENTTEMPLATE', template)
+        mob_parser.set_field(new, 'ID_OBJPRIMTXTR', texture)
+        mob_parser.set_field(new, 'ID_OBJSECTXTR', '')
+        mob_parser.set_field(new, 'ID_OBJ_PARENT_ID', 0)
     mob_parser.set_field(new, 'ID_OBJPOSITION', (float(x), float(y), float(z)))
     half = math.radians(yaw_deg) / 2.0
     mob_parser.set_field(new, 'ID_OBJROTATION', (math.cos(half), 0.0, 0.0, math.sin(half)))
-    mob_parser.set_field(new, 'ID_OBJCOMPLECTION', (0.0, 0.0, 0.5))
+    mob_parser.set_field(new, 'ID_OBJCOMPLECTION', tuple(float(v) for v in complection))
     mob_parser.set_field(new, 'ID_LEVER_CUR_STATE', 0)
     sec.children.append(new)
     data = mob_parser.write_chunks(fields)

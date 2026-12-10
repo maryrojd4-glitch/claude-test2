@@ -55,8 +55,22 @@ jobs:
           TXT
           rm -f hut_out/*/*.bak
           cd hut_out && zip -qr ../hunterhouse_mod.zip Maps Res README.txt && cd ..
+          # вариант B: вместо нашей двери - ОРИГИНАЛЬНЫЕ ворота stst57 (модель, строка базы, всё как в игре), поставленные в проём
+          HUT_DOOR=stock python tools/add_hut.py game_data hut_stock hut_src
+          python tools/hut_graph.py game_data hut_stock
+          cat > hut_stock/README.txt <<'TXT'
+          Вариант B (диагностика двери): тот же домик, но вместо нашей двери стоят ОРИГИНАЛЬНЫЕ ворота stst57 из игры
+          (её модель и строка в levers.ldb не изменены, добавлена только копия объекта-рычага из bz11k).
+          Ворота шире проёма (около 5 м), створки открываются ВНУТРЬ дома. Это нужно, чтобы понять причину:
+            - если эти ворота открываются - ошибка в нашей двери (модель или строка базы);
+            - если и они не открываются - дело в графе проходимости, точках подхода или в самом домике.
+          Файлы: Maps/zone1.mob, Res/figures.res, Res/textures.res, Res/database.res (у database.res здесь изменений нет).
+          Ставить ВМЕСТО варианта A (оба меняют zone1.mob).
+          TXT
+          rm -f hut_stock/*/*.bak
+          cd hut_stock && zip -qr ../hunterhouse_stock_gate.zip Maps Res README.txt && cd ..
           gh release delete hunterhouse-mod -y --cleanup-tag 2>/dev/null || true
-          gh release create hunterhouse-mod hunterhouse_mod.zip --title "Домик охотника на zone1" --notes "Изменённые файлы, инструкция в README."
+          gh release create hunterhouse-mod hunterhouse_mod.zip hunterhouse_stock_gate.zip --title "Домик охотника на zone1" --notes "A: hunterhouse_mod.zip (наша дверь). B: hunterhouse_stock_gate.zip (оригинальные ворота, для диагностики). Инструкция в README внутри."
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Publish results

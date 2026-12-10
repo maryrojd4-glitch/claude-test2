@@ -116,6 +116,7 @@ for n, (p, u, t) in parts.items():
     print('  part %-7s %6d vertices %6d triangles  box x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f'
           % (n, len(p), len(t), min(xs), max(xs), min(ys), max(ys), min(zs), max(zs)))
 
+STOCK_DOOR = os.environ.get('HUT_DOOR', 'custom') == 'stock'   # stock: the ORIGINAL stst57 gate instead of our own door model
 door_part = parts.pop('door')
 dpos = door_part[0]
 open_pos, info = N.swing_door(dpos, hut_centre=(0.0, 0.0), angle_deg=float(os.environ.get('DOOR_ANGLE', '90')))
@@ -131,15 +132,23 @@ for rel in ('Res/figures.res', 'Res/textures.res', 'Res/database.res', 'Maps/zon
     os.makedirs(os.path.dirname(os.path.join(out, rel)), exist_ok=True)
     shutil.copy(os.path.join(game, rel), os.path.join(out, rel))
 N.add_model(os.path.join(out, 'Res', 'figures.res'), 'hunthut', N.make_model_entries_multi('hunthut', parts, 'base'))
-N.add_model(os.path.join(out, 'Res', 'figures.res'), 'hunthdoor',
-            N.make_model_entries_multi('hunthdoor', {'door': door_part}, 'door', open_parts={'door': open_pos}))
+if not STOCK_DOOR:
+    N.add_model(os.path.join(out, 'Res', 'figures.res'), 'hunthdoor',
+                N.make_model_entries_multi('hunthdoor', {'door': door_part}, 'door', open_parts={'door': open_pos}))
 N.add_texture(os.path.join(out, 'Res', 'textures.res'), 'hunthut', mmp_writer.write_mmp(img))
-row = N.add_lever_row(os.path.join(out, 'Res', 'database.res'), os.path.join(out, 'Res', 'database.res'), 'hunthdoor',
-                      clone_from='stst57', place1=place1, place2=place2)
-print('levers.ldb row', row)
+if not STOCK_DOOR:
+    row = N.add_lever_row(os.path.join(out, 'Res', 'database.res'), os.path.join(out, 'Res', 'database.res'), 'hunthdoor',
+                          clone_from='stst57', place1=place1, place2=place2)
+    print('levers.ldb row', row)
 mob = os.path.join(out, 'Maps', 'zone1.mob')
 nid = N.place_in_mob(mob, 'hunthut', 'hunthut', X, Y, 0.0, YAW, base_template='stst15')
-lid = N.place_lever_in_mob(mob, 'hunthdoor', 'hunthut', os.path.join(game, 'Maps', 'bz11k.mob'), 'stst57', X, Y, 0.0, YAW)
+if STOCK_DOOR:
+    # the original gate (model, database row, parent id untouched), centred in the wall gap; the gate's own frame is
+    # centred on the object origin and its spots are (0, +2) / (0, -1) exactly as in the original
+    lid = N.place_lever_in_mob(mob, 'stst57', None, os.path.join(game, 'Maps', 'bz11k.mob'), 'stst57',
+                               X + cx, Y + cy, -0.2, YAW, keep_original=True, complection=(0.0, 0.0, 0.0))
+else:
+    lid = N.place_lever_in_mob(mob, 'hunthdoor', 'hunthut', os.path.join(game, 'Maps', 'bz11k.mob'), 'stst57', X, Y, 0.0, YAW)
 print('placed hut id %d and door lever id %d at (%.1f, %.1f)' % (nid, lid, X, Y))
 for b in glob.glob(os.path.join(out, '*', '*.bak')):
     os.remove(b)
