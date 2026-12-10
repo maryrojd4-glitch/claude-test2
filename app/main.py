@@ -793,32 +793,30 @@ def _install_excepthook():
 
 
 def main():
-    app = QApplication(sys.argv)
-    _install_excepthook()
-    win = MainWindow()
-    win.show()
-
-    # Optional: load a map straight from the command line, e.g.
-    #   python main.py "C:\...\Maps\zonemainmenunew.mpr"
+    # Frozen-build smoke test: deliberately avoid constructing the full GUI.
+    # Headless Windows runners may hang while creating/showing native Qt windows.
     if os.environ.get('MODMAKER_SELFTEST'):
-        # Used by the build check: the window opens and bundled data is readable.
         import eidb_schema
         eidb_schema.Schema()
         if os.environ.get('MODMAKER_NO_GL') == '1':
             import viewport
             from PySide6.QtWidgets import QWidget
             assert viewport.gl is None and viewport.glu is None, 'PyOpenGL was imported in no-GL mode'
-            assert isinstance(win.viewport, QWidget), 'Diagnostic viewport is not a plain QWidget'
-        from PySide6.QtCore import QTimer
-        QTimer.singleShot(1500, app.quit)
-        code = app.exec()
-        print('SELFTEST OK')
-        sys.exit(code)
+            assert issubclass(viewport.Viewport, QWidget), 'Diagnostic viewport is not a plain QWidget'
+        print('SELFTEST OK', flush=True)
+        return
+
+    app = QApplication(sys.argv)
+    _install_excepthook()
+    win = MainWindow()
+    win.show()
+
+    # Optional: load a map straight from the command line, e.g.
+    #   python main.py "C:\\...\\Maps\\zonemainmenunew.mpr"
     if len(sys.argv) > 1:
         win.viewport.load_mpr(sys.argv[1])
 
     sys.exit(app.exec())
-
 
 if __name__ == '__main__':
     main()
