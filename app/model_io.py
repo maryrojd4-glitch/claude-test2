@@ -222,6 +222,7 @@ def fix_header_bounds(data):
     base = 4 + 9 * 4
     for i in range(8):
         vs = fig.verts[i] or fig.verts[0]
+        vs = vs[:fig.header[5]] if fig.header[5] else vs     # без добавленных (0,0,0): вершины дополняются до кратных 4
         lo = [min(v[k] for v in vs) for k in range(3)]
         hi = [max(v[k] for v in vs) for k in range(3)]
         c = [(lo[k] + hi[k]) / 2 for k in range(3)]

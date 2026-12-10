@@ -13,16 +13,21 @@ HEIGHT = float(os.environ.get('HUT_HEIGHT', '6.5'))
 obj = os.path.join(hut, 'Hunters_hut_all.obj')
 mtl = os.path.join(hut, 'Hunters_hut_all.mtl')
 
-# which Blender objects become which game part (the grass, ground, rock, big blanket and the tree outside are left out)
+# Collision in this game works on the BOUNDING BOX of every model part and depends on the part NAME
+# (see app/ai_graph_build._part_kind): base* = walkable slab (bridge), crown*/empty* = does not block, every other
+# name = a solid box.  So: the floor is 'base', the wall ring is cut into thin solid pieces (wallN, wallS1, wallS2,
+# wallW, wallE) with a free gap at the door, and everything else (roof, loft, ladder, furniture, door frame) is crown*.
 GROUPS = {
-    'base': ['Floor_Cube.008', '2Floor_Cube.044', 'Stair_Cube.057'],
-    'wall00': ['Wall_Cube.014', 'Log_Cylinder.003', 'Log1_Cylinder.001', 'Stove_Cube.006'],
-    'wall01': ['Bed_Cube.049', 'Table_Cube.052', 'Cupboard_Cube.028', 'Chair_Cube.030', 'Stool_Cube.041', 'Box_Cube.050',
-               'Shelves_Cube.029', 'Lock_Cube.038', 'Cover_Cube.053', 'Pillow_Plane.008', 'Box2_Cube.064',
-               'Lantern_Cube.065', 'Skin_Plane.010', 'Skin2_Plane.007'],
-    'roof': ['Roof_Cube.026'],
+    'base': ['Floor_Cube.008'],
+    'wall00': ['Wall_Cube.014'],        # cut into wall pieces below
+    'crown': ['2Floor_Cube.044', 'Stair_Cube.057', 'Log_Cylinder.003', 'Log1_Cylinder.001', 'Stove_Cube.006',
+              'Bed_Cube.049', 'Table_Cube.052', 'Cupboard_Cube.028', 'Chair_Cube.030', 'Stool_Cube.041',
+              'Box_Cube.050', 'Shelves_Cube.029', 'Lock_Cube.038', 'Cover_Cube.053', 'Pillow_Plane.008',
+              'Box2_Cube.064', 'Lantern_Cube.065', 'Skin_Plane.010', 'Skin2_Plane.007'],
+    'crownroof': ['Roof_Cube.026'],      # name starts with crown = the roof does not block
     'door': ['door_Cube.023'],          # becomes its own openable model (template hunthdoor, a LEVER)
 }
+FLOOR_TOP = float(os.environ.get('HUT_FLOOR', '0.2'))   # floor level above the ground (the model has 0.67)
 colors = N.read_mtl_colors(mtl)
 atlas, pal_uv = HT.build_atlas(colors)
 img = atlas
@@ -42,24 +47,74 @@ for part, objs in GROUPS.items():
     merged[part] = (pos, [(0.0, 0.0)], tris)
     metas[part] = meta
 parts, scale, size = N.transform_parts(merged, HEIGHT)
+DZ = FLOOR_TOP - 0.67          # the original floor top is at z = 0.67 (checked on the model)
+parts = {n: ([(x, y, z + DZ) for x, y, z in p], u, t) for n, (p, u, t) in parts.items()}
 parts = {n: HT.retexture(p, t, metas[n], n, pal_uv) for n, (p, _u, t) in parts.items()}
+
+
+def merge_two(a, b):
+    pa, ua, ta = a
+    pb, ub, tb = b
+    return (pa + pb, ua + ub, ta + [[(i + len(pa), j + len(ua)) for i, j in t] for t in tb])
+
+
+def cut_walls(part, door_x=(0.5, 2.8), door_y=-2.5):
+    """Wall ring -> thin solid pieces; triangles far from the wall rectangle or at the door go to non-blocking 'crown'."""
+    pos, uv, tris = part
+    # wall slabs of the model (checked on its vertices): south y -2.6..-2.2 (door at x 1.1..2.2), north y 2.8..3.2,
+    # west x -5.0..-4.6, east x 4.4..4.8; the partition at x -2.2 and everything else stays non-blocking
+    SLABS = {'wallS': (1, -2.7, -2.1), 'wallN': (1, 2.7, 3.3), 'wallW': (0, -5.1, -4.5), 'wallE': (0, 4.3, 4.9)}
+    buckets = {}
+    for t in tris:
+        pts = [pos[i] for i, _u in t]
+        cx = sum(p[0] for p in pts) / len(pts)
+        side = 'crown'
+        for name, (ax, lo, hi) in SLABS.items():
+            if all(lo <= p[ax] <= hi for p in pts):
+                side = name
+                break
+        if side == 'wallS':
+            xs = [p[0] for p in pts]
+            # a triangle that touches the door opening stays non-blocking (it is still drawn)
+            side = 'wallS1' if max(xs) <= door_x[0] + 0.05 else 'wallS2' if min(xs) >= door_x[1] - 0.05 else 'crown'
+        buckets.setdefault(side, []).append(t)
+    out = {}
+    for k, ts in buckets.items():
+        pm, um, p2, u2, t2 = {}, {}, [], [], []
+        for t in ts:
+            row = []
+            for pi, ui in t:
+                a = pm.get(pi)
+                if a is None:
+                    a = pm[pi] = len(p2); p2.append(pos[pi])
+                b = um.get(ui)
+                if b is None:
+                    b = um[ui] = len(u2); u2.append(uv[ui])
+                row.append((a, b))
+            t2.append(row)
+        out[k] = (p2, u2, t2)
+    return out
+
+
+cut = cut_walls(parts.pop('wall00'))
+for k, v in cut.items():
+    if k == 'crown':
+        parts['crown'] = merge_two(parts['crown'], v) if 'crown' in parts else v
+    else:
+        parts[k] = v
 for n in list(parts):
     pieces = HT.split_part(*parts[n])
     if len(pieces) > 1:
         del parts[n]
-        k = 0
         for i, pc in enumerate(pieces):
-            nm = n
-            if i:
-                while True:
-                    nm = 'wall%02d' % (2 + k) if n.startswith('wall') else '%s%d' % (n, i)
-                    k += 1
-                    if nm not in parts and nm not in GROUPS:
-                        break
+            nm = n if i == 0 else '%s%d' % (n, i)
+            assert nm not in parts, nm
             parts[nm] = pc
 print('scale %.3f, size %.1f x %.1f x %.1f m' % (scale, *size))
 for n, (p, u, t) in parts.items():
-    print('  part %-7s %6d vertices %6d triangles' % (n, len(p), len(t)))
+    xs = [q[0] for q in p]; ys = [q[1] for q in p]; zs = [q[2] for q in p]
+    print('  part %-7s %6d vertices %6d triangles  box x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f'
+          % (n, len(p), len(t), min(xs), max(xs), min(ys), max(ys), min(zs), max(zs)))
 
 door_part = parts.pop('door')
 dpos = door_part[0]
@@ -69,8 +124,8 @@ print('door: width %.2f m, thickness %.2f m, z %.2f..%.2f, hinge (%.2f, %.2f), o
          info['normal_out'], info['angle_deg']))
 nx, ny = info['normal_out']
 cx, cy = info['centre']
-place1 = (cx + nx * 1.5, cy + ny * 1.5)      # where the character stands outside
-place2 = (cx - nx * 1.2, cy - ny * 1.2)      # ... and inside
+place1 = (cx + nx * 2.0, cy + ny * 2.0)      # where the character stands outside (original door: +2 / -1 along the normal)
+place2 = (cx - nx * 1.0, cy - ny * 1.0)      # ... and inside
 
 for rel in ('Res/figures.res', 'Res/textures.res', 'Res/database.res', 'Maps/zone1.mob'):
     os.makedirs(os.path.dirname(os.path.join(out, rel)), exist_ok=True)

@@ -27,7 +27,8 @@ def build_graph(game, zone, w, h, layers=range(8)):
     return out
 
 
-def export(game, zone, out_path):
+def export(game, zone, out_path, window=None):
+    """window=(x0, y0, x1, y1) — клетки графа (включительно): заменить только их, остальной граф оставить как в игре."""
     src = os.path.join(game, 'Maps', zone + '.mob')
     data = open(src, 'rb').read()
     fields = M.parse_chunks(data)
@@ -38,11 +39,17 @@ def export(game, zone, out_path):
     built = build_graph(game, zone, g.w, g.h)
     for L, (weights, packed) in built.items():
         for y in range(g.h):
+            if window and not (window[1] <= y <= window[3]):
+                continue
             r = L * g.h + y
             for x in range(g.w):
+                if window and not (window[0] <= x <= window[2]):
+                    continue
                 g.nodes[r][x] = tuple(A.BLOCKED if int(v) < 0 else int(v) for v in weights[y, x])
-            row = bytearray(g.w)
+            row = bytearray(struct.pack('<%dH' % (g.w // 2), *g.nib[r]))
             for x in range(g.w):
+                if window and not (window[0] <= x <= window[2]):
+                    continue
                 row[x] = packed[(x, y)]
             g.nib[r] = struct.unpack('<%dH' % (g.w // 2), bytes(row))
     for L in built:
