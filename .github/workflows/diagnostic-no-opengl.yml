@@ -9,6 +9,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 10
     steps:
       - name: Check out diagnostic branch
         uses: actions/checkout@v4
@@ -35,6 +36,7 @@ jobs:
         run: |
           pyinstaller --noconfirm --clean --console --onedir --name ModMaker_No_OpenGL --paths "$PWD" --hidden-import viewport --collect-all PySide6 main.py
       - name: Self-test without loading OpenGL
+        timeout-minutes: 2
         working-directory: app
         shell: pwsh
         run: |
