@@ -142,9 +142,12 @@ def add_texture(textures_res_path, name, mmp_bytes, out_path=None):
 
 
 # ------------------------------------------------------------------ .mob
-def place_in_mob(mob_path, template, texture, x, y, z=0.0, yaw_deg=0.0, base_template='naflbu6',
+def place_in_mob(mob_path, template, texture, x, y, z=0.0, yaw_deg=0.0, base_template='stst15',
                  out_path=None, name=None, complection=(0.5, 0.5, 0.5)):
-    """Adds one ID_OBJECT (copied from an existing `base_template` instance, so all the fields are the usual ones)."""
+    """Adds one ID_OBJECT (copied from an existing `base_template` instance, so all the fields are the usual ones).
+    The sample MUST be a "structure" (ID_OBJTYPE 54, like stst15): a plant sample (type 53, naflbu*) makes the game look
+    for a wind-animation skeleton of the new model and fail with "no skeleton". If the named sample is not in the map,
+    any other structure from it is used."""
     import math
     fields, _raw = mob_parser.parse_mob_file(mob_path)
     sec = mob_scene._find_objsection(fields)
@@ -155,7 +158,13 @@ def place_in_mob(mob_path, template, texture, x, y, z=0.0, yaw_deg=0.0, base_tem
             base = o
             break
     if base is None:
-        raise ValueError('В .mob нет объекта-образца "%s"' % base_template)
+        for o in mob_parser.find_all(sec.children, 'ID_OBJECT'):
+            ty = mob_parser.find_first(o.children, 'ID_OBJTYPE')
+            if ty is not None and ty.value == 54:
+                base = o
+                break
+    if base is None:
+        raise ValueError('В .mob нет объекта-образца "%s" и вообще ни одного строения (тип 54)' % base_template)
     ids = [f.value for f in mob_parser.find_all(sec.children, 'ID_NID') if isinstance(f.value, int)]
     new_id = (max(ids) if ids else 0) + 1
     new = mob_parser.clone_object(base)

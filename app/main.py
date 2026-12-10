@@ -156,6 +156,9 @@ class MainWindow(QMainWindow):
         about_action = QAction('О программе и благодарности...', self)
         about_action.triggered.connect(self._open_about)
         bar.addAction(about_action)
+        logdir_action = QAction('Папка журнала (если программа падает)...', self)
+        logdir_action.triggered.connect(self._open_log_dir)
+        bar.addAction(logdir_action)
         tod_action = QAction('Время суток...', self)
         tod_action.triggered.connect(self._open_daylight)
         bar.addAction(tod_action)
@@ -225,7 +228,7 @@ class MainWindow(QMainWindow):
         ('Предметы и база', ('Предметы', 'База данных', 'Эффекты и заклинания')),
         ('Квесты и диалоги', ('Квест / брифинг', 'Квест (дойти', '-', 'Когда доступен диалог', 'Диалоги', 'Справочник команд', '-',
                               'Проверить мод')),
-        ('Справка', ('О программе',)),
+        ('Справка', ('О программе', 'Папка журнала')),
     )
     _TOOLBAR_SHORT = (('Открыть карту', 'Карта'), ('Открыть объекты зоны', 'Объекты'),
                       ('Вид сверху', 'Вид сверху'), ('Сохранить рельеф', 'Сохранить рельеф'),
@@ -281,6 +284,17 @@ class MainWindow(QMainWindow):
         from script_help_dialog import ScriptHelpDialog
         self._shelp = ScriptHelpDialog(self)
         self._shelp.show()
+
+    def _open_log_dir(self):
+        import crashguard
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        d = crashguard.log_dir()
+        QMessageBox.information(self, 'Журнал', 'Файлы журнала лежат в папке:\n%s\n\n'
+                                'modmaker_trace.log — что программа делала перед падением;\n'
+                                'modmaker_crash.log — аварийный отчёт; modmaker_error.log — ошибки.\n'
+                                'Если программа упала, пришли эти файлы.' % d)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(d))
 
     def _open_about(self):
         from about_dialog import AboutDialog
@@ -652,9 +666,12 @@ class MainWindow(QMainWindow):
         )
         if not path:
             return
+        import crashguard
+        crashguard.trace('база: открываю %s' % path)
         try:
             src = self._recovery_source(path)
             self._db_dialog = DbEditorDialog(path, self, source_path=src)
+            crashguard.trace('база: открыта')
         except Exception as ex:
             self.statusBar().showMessage('Ошибка открытия базы: %s' % ex, 8000)
             return
@@ -753,6 +770,11 @@ class _ActionRecorder:
 
 
 def _log_dir():
+    import crashguard
+    return crashguard.log_dir()
+
+
+def _log_dir_old():
     for d in (os.path.dirname(os.path.abspath(sys.argv[0])), os.path.expanduser('~'), os.getcwd()):
         try:
             t = os.path.join(d, '.w')
@@ -786,7 +808,10 @@ def _install_excepthook():
 
 
 def main():
+    import crashguard
+    crashguard.early_setup()
     app = QApplication(sys.argv)
+    crashguard.late_setup()
     _install_excepthook()
     win = MainWindow()
     win.show()

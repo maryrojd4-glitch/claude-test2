@@ -796,7 +796,10 @@ class Viewport(QOpenGLWidget):
     def load_mpr(self, path, textures_res_path=None, source_path=None):
         """source_path: read the terrain from this file instead (autosave recovery);
         `path` stays the file that Save writes to."""
+        import crashguard
+        crashguard.trace('карта: читаю %s' % (source_path or path))
         mpr = mpr_parser.parse(source_path or path)
+        crashguard.trace('карта: разобрана, текстуры земли')
 
         baked = {}
         sources = None
@@ -812,6 +815,7 @@ class Viewport(QOpenGLWidget):
                 texture_note = 'ошибка загрузки текстур (%s), показан цвет по типу поверхности' % ex
 
         self._release_gl_lists(terrain_too=True)
+        crashguard.trace('карта: строю сетку')
         self.terrain = TerrainMesh(mpr, baked)
         self.terrain.sources = sources
         self.mpr_path = str(path)
@@ -1225,6 +1229,11 @@ class Viewport(QOpenGLWidget):
             pass
 
     def initializeGL(self):
+        import crashguard
+        try:
+            crashguard.trace('OpenGL: %s / %s' % (gl.glGetString(gl.GL_VENDOR), gl.glGetString(gl.GL_RENDERER)))
+        except Exception as ex:
+            crashguard.trace('OpenGL: не удалось узнать (%s)' % ex)
         for _ in range(8):
             if not gl.glGetError():
                 break

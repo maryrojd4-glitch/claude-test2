@@ -11,7 +11,7 @@ ZONE = 'gz1g'
 VAR = 'q.%s.%s' % (ZONE, QID)
 
 
-def build(game, out, hut_xy=(72.0, 140.0), hut_r=2.5, exp=100):
+def build(game, out, hut_xy=(72.0, 140.0), hut_r=9.0, exp=100):
     os.makedirs(os.path.join(out, 'Maps'), exist_ok=True)
     os.makedirs(os.path.join(out, 'Res'), exist_ok=True)
     mob = os.path.join(out, 'Maps', 'zone1.mob')
@@ -21,11 +21,14 @@ def build(game, out, hut_xy=(72.0, 140.0), hut_r=2.5, exp=100):
         p = os.path.join(out, 'Res', r)
         if not os.path.exists(p):
             shutil.copy(os.path.join(game, 'Res', r), p)
+    # Structure copied from the original first quest of zone1 (q.gz1g.q0g):
+    #   start: check "GroupSize(GroupCross(PlayerSee(0),Peasans))" -> trigger sets q=1 and q.1=1
+    #   finish: check var==1 + DistanceUnitPoint -> trigger sets q.1=2, q=2, QuestComplete.
+    # No custom helper variables and no Sleep (the first version used them and did not start).
     chains = [
-        {'start': True, 'check': ('Q99 start', ['Not(IsEqual(GSGetVar(0,"Q99S"),1))']),
-         'action': ('Q99 give', ['GSSetVar(0,"Q99S",1)', 'Sleep(60)',
-                                 'GSSetVarMax(0,"%s",1)' % VAR, 'GSSetVarMax(0,"%s.1",1)' % VAR])},
-        {'start': True, 'check': ('Q99 in hut', ['IsEqual(GSGetVar(0,"%s"),1)' % VAR,
+        {'start': True, 'check': ('Q99 start', ['GroupSize(GroupCross(PlayerSee(0),Peasans))']),
+         'action': ('Q99 give', ['GSSetVarMax(0,"%s",1)' % VAR, 'GSSetVarMax(0,"%s.1",1)' % VAR])},
+        {'start': True, 'check': ('Q99 near hut', ['IsEqual(GSGetVar(0,"%s"),1)' % VAR,
                                   'IsLess(DistanceUnitPoint(GetUnitOfPlayer(0,0),%g,%g),%g)' % (hut_xy + (hut_r,))]),
          'action': ('Q99 done', ['GSSetVarMax(0,"%s.1",2)' % VAR, 'GSSetVarMax(0,"%s",2)' % VAR,
                                  'QuestComplete(0,"%s")' % QID])},
