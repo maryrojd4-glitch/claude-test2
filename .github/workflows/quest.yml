@@ -22,10 +22,12 @@ jobs:
           GAME_DIR=game_data python tests/test_new_quest.py
           mkdir -p q_out/Maps q_out/Res
           python tools/add_quest.py game_data q_out
+          python tools/clone_bz.py game_data q_out bz10k bz21k 'Новое жилище (копия bz10k)' gz1g 3 68.5,129,74.5,135 69,138.2,74.5,141.5
           find q_out -name '*.bak' -delete
           cat > q_out/README.txt <<'TXT'
           Простейший квест «Дойти до развалин» (q99g) на zone1. ТЕСТ, на КОПИЮ игры. Дома здесь нет.
-          Файлы: Maps/zone1.mob, Res/texts.res, Res/database.res.
+          Файлы: Maps/zone1.mob, Res/texts.res, Res/database.res, Maps/bz21k.mpr/.mob, Camera/bz21k.cam.
+          Вместе с квестом добавлена копия брифинг-зоны bz21k: переход в неё - жёлтый квадрат на карте zone1 около (69..74.5; 138.2..141.5), без дома.
           Запуск скопирован с первого квеста зоны (q.gz1g.q0g): квест появляется, когда игрок видит крестьян.
           Выполнение: подойти к колоннам развалин (около 60.6; 136.2) на расстояние до 6 - начисляется 100 опыта.
           TXT
