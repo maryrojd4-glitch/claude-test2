@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QAction
 
 import db_store
+import crashguard
 import safesave
 from db_editor import DbEditorDialog
 from mq_editor import MqEditorDialog
@@ -365,7 +366,8 @@ class MainWindow(QMainWindow):
             return
         try:
             src = self._recovery_source(path)
-            self.viewport.load_mpr(path, source_path=src)
+            with crashguard.gc_paused():
+                self.viewport.load_mpr(path, source_path=src)
             if src != path:
                 self.statusBar().showMessage('Рельеф восстановлен из автосохранения. Сохрани рельеф кнопкой.', 10000)
         except Exception as ex:
@@ -670,7 +672,8 @@ class MainWindow(QMainWindow):
         crashguard.trace('база: открываю %s' % path)
         try:
             src = self._recovery_source(path)
-            self._db_dialog = DbEditorDialog(path, self, source_path=src)
+            with crashguard.gc_paused():
+                self._db_dialog = DbEditorDialog(path, self, source_path=src)
             crashguard.trace('база: открыта')
         except Exception as ex:
             self.statusBar().showMessage('Ошибка открытия базы: %s' % ex, 8000)
@@ -812,6 +815,7 @@ def main():
     crashguard.early_setup()
     app = QApplication(sys.argv)
     crashguard.late_setup()
+    app._gc_timer = crashguard.setup_gc()
     _install_excepthook()
     win = MainWindow()
     win.show()
