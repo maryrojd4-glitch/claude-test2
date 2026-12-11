@@ -138,7 +138,8 @@ if not STOCK_DOOR:
 N.add_texture(os.path.join(out, 'Res', 'textures.res'), 'hunthut', mmp_writer.write_mmp(img))
 if not STOCK_DOOR:
     row = N.add_lever_row(os.path.join(out, 'Res', 'database.res'), os.path.join(out, 'Res', 'database.res'), 'hunthdoor',
-                          clone_from='stst57', place1=place1, place2=place2)
+                          clone_from='stst57', place1=place1, place2=place2,
+                          no_places=os.environ.get('HUT_DOOR') == 'nospot')
     print('levers.ldb row', row)
 mob = os.path.join(out, 'Maps', 'zone1.mob')
 nid = N.place_in_mob(mob, 'hunthut', 'hunthut', X, Y, 0.0, YAW, base_template='stst15')

@@ -470,7 +470,7 @@ def swing_door(door_pos, hut_centre=(0.0, 0.0), angle_deg=90.0, outward=True):
     return out, info
 
 
-def add_lever_row(database_res, out_path, template, clone_from='stst57', place1=None, place2=None):
+def add_lever_row(database_res, out_path, template, clone_from='stst57', place1=None, place2=None, no_places=False):
     """Adds a levers.ldb row for `template`, cloned from the row of an original lever (switch time, sound, material...).
     place1/place2 = (x, y) spots in the lever's own frame where the character stands to use it."""
     import copy, struct, eidb_schema
@@ -492,6 +492,17 @@ def add_lever_row(database_res, out_path, template, clone_from='stst57', place1=
     blk.rows.append(copy.deepcopy(blk.rows[src]))
     n = len(blk.rows) - 1
     t.set(1, n, 0, template)
+    if no_places:
+        # как у рычагов без точек подхода (stst58, stst95, мосты): число точек 0, байты точек - как в их строке
+        other = None
+        for i in range(len(blk.rows)):
+            if t.get(1, i, 0) == 'stst58':
+                other = i
+        t.set(1, n, 2, 0)
+        if other is not None:
+            t.set(1, n, 1, t.get(1, other, 1))
+        _rewrite_res(database_res, out_path, {'levers.ldb': t.to_bytes()})
+        return n
     if place1 is not None or place2 is not None:
         old = t.get(1, n, 1)
         old = bytes.fromhex(old) if isinstance(old, str) else bytes(old)

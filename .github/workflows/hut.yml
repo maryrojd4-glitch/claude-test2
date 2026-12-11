@@ -69,8 +69,18 @@ jobs:
           TXT
           rm -f hut_stock/*/*.bak
           cd hut_stock && zip -qr ../hunterhouse_stock_gate.zip Maps Res README.txt && cd ..
+          # вариант C: наша дверь, но в levers.ldb у неё 0 точек подхода (как у рычагов stst58/stst95)
+          HUT_DOOR=nospot python tools/add_hut.py game_data hut_nospot hut_src
+          python tools/hut_graph.py game_data hut_nospot
+          cat > hut_nospot/README.txt <<'TXT'
+          Вариант C: наша дверь (как в A), но в levers.ldb у неё 0 точек подхода, как у деревянных/металлических рычагов,
+          у которых значок появляется просто при наведении. Если A не работает, а C работает - дело в точках подхода.
+          Файлы: Maps/zone1.mob, Res/figures.res, Res/textures.res, Res/database.res. Ставить ВМЕСТО A или B.
+          TXT
+          rm -f hut_nospot/*/*.bak
+          cd hut_nospot && zip -qr ../hunterhouse_nospot.zip Maps Res README.txt && cd ..
           gh release delete hunterhouse-mod -y --cleanup-tag 2>/dev/null || true
-          gh release create hunterhouse-mod hunterhouse_mod.zip hunterhouse_stock_gate.zip --title "Домик охотника на zone1" --notes "A: hunterhouse_mod.zip (наша дверь). B: hunterhouse_stock_gate.zip (оригинальные ворота, для диагностики). Инструкция в README внутри."
+          gh release create hunterhouse-mod hunterhouse_mod.zip hunterhouse_stock_gate.zip hunterhouse_nospot.zip --title "Домик охотника на zone1" --notes "A: hunterhouse_mod.zip (наша дверь). B: hunterhouse_stock_gate.zip (оригинальные ворота, для диагностики). C: hunterhouse_nospot.zip (наша дверь без точек подхода). Инструкция в README внутри."
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Publish results
