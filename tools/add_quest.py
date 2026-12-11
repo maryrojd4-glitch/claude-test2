@@ -21,22 +21,33 @@ def build(game, out, hut_xy=(60.6, 136.2), hut_r=6.0, exp=100):
         p = os.path.join(out, 'Res', r)
         if not os.path.exists(p):
             shutil.copy(os.path.join(game, 'Res', r), p)
-    # Structure copied from the original first quest of zone1 (q.gz1g.q0g):
-    #   start: check "GroupSize(GroupCross(PlayerSee(0),Peasans))" -> trigger sets q=1 and q.1=1
-    #   finish: check var==1 + DistanceUnitPoint -> trigger sets q.1=2, q=2, QuestComplete.
-    # No custom helper variables and no Sleep (the first version used them and did not start).
-    chains = [
-        {'start': True, 'check': ('Q99 start', ['GroupSize(GroupCross(PlayerSee(0),Peasans))']),
-         'action': ('Q99 give', ['GSSetVarMax(0,"%s",1)' % VAR, 'GSSetVarMax(0,"%s.1",1)' % VAR])},
-        {'start': True, 'check': ('Q99 near ruins', ['IsEqual(GSGetVar(0,"%s"),1)' % VAR,
-                                  'IsLess(DistanceUnitPoint(GetUnitOfPlayer(0,0),%g,%g),%g)' % (hut_xy + (hut_r,))]),
-         'action': ('Q99 done', ['GSSetVarMax(0,"%s.1",2)' % VAR, 'GSSetVarMax(0,"%s",2)' % VAR,
-                                 'QuestComplete(0,"%s")' % QID])},
-    ]
+    # One connected chain like the original first quest of zone1 (197 -> 199 -> 201 -> 203 -> 209 -> 210 ...):
+    #   start check (always true at the beginning) -> give the quest (q=1, step 1 active)
+    #   -> check "near the ruins" -> step 1 done, step 2 active
+    #   -> check "near the peasants' place" -> step 2 done, quest done.
+    # Variables as in the original: q.<zone>.<quest> and q.<zone>.<quest>.<step> (1 = active, 2 = done).
+    # Every trigger prints a line to the game console (tilde): if you see them the script runs, and the stage is known.
+    pt1, pt2 = hut_xy, (75.0, 139.0)
+    chains = [{
+        'start': True,
+        'check': ('Q99 start', ['IsLess(GSGetVar(0,"%s"),1)' % VAR]),
+        'action': ('Q99 give', ['ConsoleString("Q99: script started, quest given")',
+                                'GSSetVarMax(0,"%s",1)' % VAR, 'GSSetVarMax(0,"%s.1",1)' % VAR]),
+        'more': [
+            (('Q99 step 1', ['IsLess(DistanceUnitPoint(GetUnitOfPlayer(0,0),%g,%g),%g)' % (pt1 + (hut_r,))]),
+             ('Q99 step 1 done', ['ConsoleString("Q99: step 1 done")',
+                                  'GSSetVarMax(0,"%s.1",2)' % VAR, 'GSSetVarMax(0,"%s.2",1)' % VAR])),
+            (('Q99 step 2', ['IsLess(DistanceUnitPoint(GetUnitOfPlayer(0,0),%g,%g),%g)' % (pt2 + (4.0,))]),
+             ('Q99 done', ['ConsoleString("Q99: step 2 done, quest complete")',
+                           'GSSetVarMax(0,"%s.2",2)' % VAR, 'GSSetVarMax(0,"%s",2)' % VAR,
+                           'QuestComplete(0,"%s")' % QID])),
+        ],
+    }]
     ids = Q.add_script_chain(mob, mob, chains)
     text = Q.quest_text('Дойти до развалин',
                         'Неподалёку виднеются древние развалины. Стоит взглянуть на них поближе.',
-                        [('Дойти до развалин', 'Развалины с колоннами находятся недалеко от места, где вы начали путь.')])
+                        [('Дойти до развалин', 'Развалины с колоннами находятся недалеко от места, где вы начали путь.'),
+                         ('Подойти к месту у деревьев', 'Теперь стоит дойти до места, где виднеются следы людей, чуть восточнее развалин.')])
     block = Q.map_block(QID, (-2.60, -0.25, 0.235), hut_xy)
     tx = os.path.join(out, 'Res', 'texts.res')
     Q.add_texts(tx, tx, QID, text, block)

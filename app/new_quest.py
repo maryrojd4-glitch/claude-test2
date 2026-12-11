@@ -70,29 +70,43 @@ def add_script_chain(mob_path, out_path, chains, var_prefix=None):
     y = max_y + 60
     new_ids = []
     for ch in chains:
-        ck = copy.deepcopy(checks[0])
-        tr = copy.deepcopy(trigs[0])
-        pa = copy.deepcopy(paths[0])
-        ct, cl = ch['check']
-        at, al = ch['action']
-        _set_dword(ck, 'ID_VSS_ID', nid)
-        _set_str(ck, 'ID_VSS_TITLE', ct)
-        _set_str(ck, 'ID_VSS_COMMANDS', '\r\n'.join(cl))
-        _set_byte(ck, 'ID_VSS_ISSTART', 1 if ch.get('start', True) else 0)
-        mob_parser.find_first(ck.children, 'ID_VSS_RECT').payload = struct.pack('<4i', 100, 220, y, y + 60)
-        _set_dword(tr, 'ID_VSS_ID', nid + 1)
-        _set_str(tr, 'ID_VSS_TITLE', at)
-        _set_str(tr, 'ID_VSS_COMMANDS', '\r\n'.join(al))
-        _set_str(tr, 'ID_VSS_GROUP', 'none')
-        _set_byte(tr, 'ID_VSS_ISSTART', 0)
-        _set_byte(tr, 'ID_VSS_IS_USE_GROUP', 0)
-        mob_parser.find_first(tr.children, 'ID_VSS_RECT').payload = struct.pack('<4i', 300, 420, y, y + 60)
-        _set_dword(pa, 'ID_VSS_ID', nid + 2)
-        _set_dword(pa, 'ID_VSS_SRC_ID', nid)
-        _set_dword(pa, 'ID_VSS_DST_ID', nid + 1)
-        sec.children += [ck, tr, pa]
-        new_ids.append((nid, nid + 1, nid + 2))
-        nid += 3
+        # one chain = check -> action [-> check -> action ...] linked by PATHs ('more' = further (check, action) pairs);
+        # only the first check is a START node, like the original quest chains (see zone1: 197 -> 199 -> 201 -> 203 -> 209 -> 210)
+        steps = [(ch['check'], ch['action'])] + list(ch.get('more', []))
+        first_ids = None
+        prev = None
+        x = 100
+        for k, ((ct, cl), (at, al)) in enumerate(steps):
+            ck = copy.deepcopy(checks[0])
+            tr = copy.deepcopy(trigs[0])
+            _set_dword(ck, 'ID_VSS_ID', nid)
+            _set_str(ck, 'ID_VSS_TITLE', ct)
+            _set_str(ck, 'ID_VSS_COMMANDS', '\r\n'.join(cl))
+            _set_byte(ck, 'ID_VSS_ISSTART', 1 if (k == 0 and ch.get('start', True)) else 0)
+            mob_parser.find_first(ck.children, 'ID_VSS_RECT').payload = struct.pack('<4i', x, x + 120, y, y + 60)
+            _set_dword(tr, 'ID_VSS_ID', nid + 1)
+            _set_str(tr, 'ID_VSS_TITLE', at)
+            _set_str(tr, 'ID_VSS_COMMANDS', '\r\n'.join(al))
+            _set_str(tr, 'ID_VSS_GROUP', 'none')
+            _set_byte(tr, 'ID_VSS_ISSTART', 0)
+            _set_byte(tr, 'ID_VSS_IS_USE_GROUP', 0)
+            mob_parser.find_first(tr.children, 'ID_VSS_RECT').payload = struct.pack('<4i', x + 200, x + 320, y, y + 60)
+            sec.children += [ck, tr]
+            pairs = [(nid, nid + 1)] + ([(prev, nid)] if prev is not None else [])
+            pid = nid + 2
+            for src, dst in pairs:
+                pa = copy.deepcopy(paths[0])
+                _set_dword(pa, 'ID_VSS_ID', pid)
+                _set_dword(pa, 'ID_VSS_SRC_ID', src)
+                _set_dword(pa, 'ID_VSS_DST_ID', dst)
+                sec.children.append(pa)
+                pid += 1
+            if first_ids is None:
+                first_ids = (nid, nid + 1, nid + 2)
+            prev = nid + 1
+            nid = pid
+            x += 450
+        new_ids.append(first_ids)
         y += 100
     data = mob_parser.write_chunks(fields)
     if os.path.abspath(out_path) == os.path.abspath(mob_path):
