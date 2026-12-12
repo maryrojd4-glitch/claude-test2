@@ -1,0 +1,50 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-9.2.0, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.11.18/x64/bin/python
+cachedir: .pytest_cache
+rootdir: /home/runner/work/claude-test2/claude-test2
+collecting ... collected 22 items
+
+tests/test_zone_gui.py::test_viewport_render distinct sampled colours: 190
+PASSED
+tests/test_zone_gui.py::test_top_view PASSED
+tests/test_zone_gui.py::test_load_dialog PASSED
+tests/test_zone_gui.py::test_model_dialog PASSED
+tests/test_zone_gui.py::test_check_dialog issues: 0
+PASSED
+tests/test_zone_gui.py::test_mq_editor PASSED
+tests/test_zone_gui.py::test_db_editor PASSED
+tests/test_save.py::test_save_mob objects before/after: 746 745
+PASSED
+tests/test_save.py::test_save_mpr mpr byte-identical after save without edits: False 263670 263670
+mpr entries: 25 differ: [] only in new: []
+PASSED
+tests/test_save.py::test_save_mq PASSED
+tests/test_save.py::test_save_db db entries changed after save without edits: []
+PASSED
+tests/test_new_flower.py::test_flower_in_zone1 model: 1484 vertices, 2916 triangles, size (0.5344217112949241, 0.5534985670099359, 0.7), texture (1024, 256)
+placed object id 2009 at (57.0, 135.0)
+ 
+flower: flor001 57.0 135.0 0.0 flor001
+obj_instances keys sample: ['int', 'int']
+figure instances for the flower: 1 [(57.0, 11.91981488303006, 135.0)]
+PASSED
+tests/test_new_object_dialog.py::test_dialog_adds_and_places_flower note: Добавлено «flor001»: 1484 вершин, 2916 треугольников, 0.53×0.55×0.70 м, текстура 1024x256. Поставлен на карту (не забудь сохранить объекты зоны).
+PASSED
+tests/test_quest_dialog.py::test_dialog ok
+PASSED
+tests/test_clone_bz_dialog.py::test_clone ok
+PASSED
+tests/test_exit_dialog.py::test_exit_dialog ok
+PASSED
+tests/test_presence_dialog.py::test_presence ok
+PASSED
+tests/test_dialogs_dialog.py::test_dialogs ok
+PASSED
+tests/test_availability_dialog.py::test_availability ok
+PASSED
+tests/test_effects_dialog.py::test_effects ok
+PASSED
+tests/test_catalog_dialog.py::test_catalog_dialog PASSED
+tests/test_globe_dialog.py::test_globe_dialog PASSED
+
+============================= 22 passed in 30.18s ==============================

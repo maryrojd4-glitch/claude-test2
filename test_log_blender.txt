@@ -1,0 +1,78 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-9.2.0, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.11.18/x64/bin/python
+cachedir: .pytest_cache
+rootdir: /home/runner/work/claude-test2/claude-test2
+collecting ... collected 1 item
+
+tests/test_blender_roundtrip.py::test_blender_roundtrip 00:00.537  io.obj           | WARNING Cannot load image file: '/home/runner/work/claude-test2/claude-test2/blender_work/a/texture1.png'
+00:00.537  io.obj           | WARNING Cannot load image file: 'texture1.png'
+Info: File exported successfully
+Info: File exported successfully
+Info: File exported successfully
+Info: File exported successfully
+BLENDER_REPORT {"naflbu6": {"objects": 1, "names": ["crown"], "verts": 38, "with_uv": 1, "moved": "crown"}, "nafltr56": {"objects": 2, "names": ["crown", "trunk"], "verts": 116, "with_uv": 2, "moved": "crown"}, "stst002": {"objects": 4, "names": ["ear", "face", "hd", "mouth"], "verts": 510, "with_uv": 4, "moved": "ear"}, "unanwiwo": {"objects": 24, "names": ["bd", "box01", "chelust", "hd", "hp", "lh1", "lh2", "lh3", "ll1", "ll2", "ll3", "ll4", "nc", "rh1", "rh2", "rh3", "rl1", "rl2", "rl3", "rl4", "tl1", "tl2", "tl3", "tl4"], "verts": 585, "with_uv": 24, "moved": "bd"}}
+Blender 5.0.1
+OBJ import of 'naflbu6.obj' took 16.99 ms
+Writing to /home/runner/work/claude-test2/claude-test2/blender_work/b/naflbu6.obj
+OBJ export of 'naflbu6.obj' took 0.16 ms
+OBJ import of 'nafltr56.obj' took 0.64 ms
+Writing to /home/runner/work/claude-test2/claude-test2/blender_work/b/nafltr56.obj
+OBJ export of 'nafltr56.obj' took 0.17 ms
+OBJ import of 'stst002.obj' took 1.11 ms
+Writing to /home/runner/work/claude-test2/claude-test2/blender_work/b/stst002.obj
+OBJ export of 'stst002.obj' took 0.27 ms
+OBJ import of 'unanwiwo.obj' took 2.03 ms
+Writing to /home/runner/work/claude-test2/claude-test2/blender_work/b/unanwiwo.obj
+OBJ export of 'unanwiwo.obj' took 0.35 ms
+
+Blender quit
+ Failed to open dir (No such file or directory): 
+
+naflbu6 parts 1 blender objects 1 with uv 1 moved crown
+  import: ['crown'] unknown: []
+  triangles original/blender: {'crown': (56, 28)}
+  crown: tris 56, unique by position 28, unique with uv 28, reversed twins 0
+nafltr56 parts 2 blender objects 2 with uv 2 moved crown
+  import: ['crown', 'trunk'] unknown: []
+  triangles original/blender: {'trunk': (24, 24), 'crown': (126, 63)}
+  trunk: tris 24, unique by position 24, unique with uv 24, reversed twins 0
+  crown: tris 126, unique by position 63, unique with uv 63, reversed twins 0
+stst002 parts 4 blender objects 4 with uv 4 moved ear
+  import: ['ear', 'face', 'hd', 'mouth'] unknown: []
+  triangles original/blender: {'face': (158, 158), 'mouth': (142, 142), 'ear': (32, 32), 'hd': (48, 48)}
+  face: tris 158, unique by position 158, unique with uv 158, reversed twins 0
+  mouth: tris 142, unique by position 142, unique with uv 142, reversed twins 0
+  ear: tris 32, unique by position 32, unique with uv 32, reversed twins 0
+  hd: tris 48, unique by position 48, unique with uv 48, reversed twins 0
+unanwiwo parts 24 blender objects 24 with uv 24 moved bd
+  import: ['bd', 'box01', 'chelust', 'hd', 'hp', 'lh1'] unknown: []
+  triangles original/blender: {'tl3': (16, 16), 'box01': (12, 12), 'hd': (124, 124), 'bd': (82, 82), 'hp': (59, 59), 'nc': (50, 50), 'chelust': (22, 22), 'rh1': (38, 38), 'lh1': (38, 38), 'rl3': (38, 38), 'll3': (38, 38), 'll1': (36, 36), 'lh2': (30, 30), 'rl1': (36, 36), 'll2': (36, 36), 'rl2': (36, 36), 'rh2': (30, 30), 'll4': (28, 28), 'rh3': (28, 28), 'lh3': (28, 28), 'rl4': (28, 28), 'tl2': (16, 16), 'tl1': (16, 16), 'tl4': (16, 16)}
+  tl3: tris 16, unique by position 16, unique with uv 16, reversed twins 0
+  box01: tris 12, unique by position 12, unique with uv 12, reversed twins 0
+  hd: tris 124, unique by position 124, unique with uv 124, reversed twins 0
+  bd: tris 82, unique by position 82, unique with uv 82, reversed twins 0
+  hp: tris 59, unique by position 59, unique with uv 59, reversed twins 0
+  nc: tris 50, unique by position 50, unique with uv 50, reversed twins 0
+  chelust: tris 22, unique by position 22, unique with uv 22, reversed twins 0
+  rh1: tris 38, unique by position 38, unique with uv 38, reversed twins 0
+  lh1: tris 38, unique by position 38, unique with uv 38, reversed twins 0
+  rl3: tris 38, unique by position 38, unique with uv 38, reversed twins 0
+  ll3: tris 38, unique by position 38, unique with uv 38, reversed twins 0
+  ll1: tris 36, unique by position 36, unique with uv 36, reversed twins 0
+  lh2: tris 30, unique by position 30, unique with uv 30, reversed twins 0
+  rl1: tris 36, unique by position 36, unique with uv 36, reversed twins 0
+  ll2: tris 36, unique by position 36, unique with uv 36, reversed twins 0
+  rl2: tris 36, unique by position 36, unique with uv 36, reversed twins 0
+  rh2: tris 30, unique by position 30, unique with uv 30, reversed twins 0
+  ll4: tris 28, unique by position 28, unique with uv 28, reversed twins 0
+  rh3: tris 28, unique by position 28, unique with uv 28, reversed twins 0
+  lh3: tris 28, unique by position 28, unique with uv 28, reversed twins 0
+  rl4: tris 28, unique by position 28, unique with uv 28, reversed twins 0
+  tl2: tris 16, unique by position 16, unique with uv 16, reversed twins 0
+  tl1: tris 16, unique by position 16, unique with uv 16, reversed twins 0
+  tl4: tris 16, unique by position 16, unique with uv 16, reversed twins 0
+PROBLEMS: []
+PASSED
+
+============================== 1 passed in 5.98s ===============================
+Blender 5.0.1

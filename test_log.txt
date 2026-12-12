@@ -1,0 +1,146 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-9.2.0, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.11.18/x64/bin/python
+cachedir: .pytest_cache
+rootdir: /home/runner/work/claude-test2/claude-test2
+collecting ... collected 129 items
+
+tests/test_ai_graph_build.py::test_graph_vs_original PASSED
+tests/test_ai_graph_build.py::test_component_labels_match_original_val PASSED
+tests/test_ai_overlay.py::test_colors_and_diff PASSED
+tests/test_ai_overlay.py::test_real_graph_roundtrip PASSED
+tests/test_briefing_zone.py::test_clone_bz10k PASSED
+tests/test_daylight.py::test_noon_bright_night_dark_and_sun_moves PASSED
+tests/test_door_morph.py::test_door_morph This plugin does not support propagateSizeHints()
+stst57: 6 parts, 6 morphing
+stga6: 5 parts, 5 morphing
+stbr15: 4 parts, 4 morphing
+PASSED
+tests/test_globe_map.py::test_roundtrip_and_border PASSED
+tests/test_globe_map.py::test_points_and_affine PASSED
+tests/test_gui_smoke.py::test_main_window_opens This plugin does not support propagateSizeHints()
+main classes: ['CheckDialog', 'DbEditorDialog', 'LoadDialog', 'MainWindow', 'ModelDialog', 'MqEditorDialog', 'NewObjectDialog', 'Path', 'QAction', 'QApplication', 'QFileDialog', 'QInputDialog', 'QLabel', 'QMainWindow', 'QMessageBox', 'QStatusBar', 'QToolBar', 'Qt', 'Viewport']
+PASSED
+tests/test_imports.py::test_import[about_dialog] PASSED
+tests/test_imports.py::test_import[ai_experiments] PASSED
+tests/test_imports.py::test_import[ai_graph] PASSED
+tests/test_imports.py::test_import[ai_graph_build] PASSED
+tests/test_imports.py::test_import[ai_graph_dialog] PASSED
+tests/test_imports.py::test_import[ai_graph_export] PASSED
+tests/test_imports.py::test_import[ai_overlay] PASSED
+tests/test_imports.py::test_import[anim_dialog] PASSED
+tests/test_imports.py::test_import[anm_parser] PASSED
+tests/test_imports.py::test_import[availability_dialog] PASSED
+tests/test_imports.py::test_import[behavior_dialog] PASSED
+tests/test_imports.py::test_import[briefing_zone] PASSED
+tests/test_imports.py::test_import[cam_file] PASSED
+tests/test_imports.py::test_import[catalog_dialog] PASSED
+tests/test_imports.py::test_import[check_dialog] PASSED
+tests/test_imports.py::test_import[clone_bz_dialog] PASSED
+tests/test_imports.py::test_import[crashguard] PASSED
+tests/test_imports.py::test_import[create_dialog] PASSED
+tests/test_imports.py::test_import[daylight] PASSED
+tests/test_imports.py::test_import[daylight_dialog] PASSED
+tests/test_imports.py::test_import[db_editor] PASSED
+tests/test_imports.py::test_import[db_store] PASSED
+tests/test_imports.py::test_import[dialogs_dialog] PASSED
+tests/test_imports.py::test_import[effects_dialog] PASSED
+tests/test_imports.py::test_import[effects_info] PASSED
+tests/test_imports.py::test_import[eiconv_build] PASSED
+tests/test_imports.py::test_import[eidb] PASSED
+tests/test_imports.py::test_import[eidb_schema] PASSED
+tests/test_imports.py::test_import[exit_dialog] PASSED
+tests/test_imports.py::test_import[fig_parser] PASSED
+tests/test_imports.py::test_import[globe_dialog] PASSED
+tests/test_imports.py::test_import[globe_map] PASSED
+tests/test_imports.py::test_import[hut_textures] PASSED
+tests/test_imports.py::test_import[items_dialog] PASSED
+tests/test_imports.py::test_import[items_info] PASSED
+tests/test_imports.py::test_import[load_dialog] PASSED
+tests/test_imports.py::test_import[main] PASSED
+tests/test_imports.py::test_import[minimap] PASSED
+tests/test_imports.py::test_import[minimap_dialog] PASSED
+tests/test_imports.py::test_import[mmp_parser] PASSED
+tests/test_imports.py::test_import[mmp_writer] PASSED
+tests/test_imports.py::test_import[mob_catalog] PASSED
+tests/test_imports.py::test_import[mob_defaults] PASSED
+tests/test_imports.py::test_import[mob_factory] PASSED
+tests/test_imports.py::test_import[mob_parser] PASSED
+tests/test_imports.py::test_import[mob_scene] PASSED
+tests/test_imports.py::test_import[mob_types] PASSED
+tests/test_imports.py::test_import[model_dialog] PASSED
+tests/test_imports.py::test_import[model_io] PASSED
+tests/test_imports.py::test_import[mpr_parser] PASSED
+tests/test_imports.py::test_import[mpr_writer] PASSED
+tests/test_imports.py::test_import[mq_editor] PASSED
+tests/test_imports.py::test_import[mq_file] PASSED
+tests/test_imports.py::test_import[mq_struct] PASSED
+tests/test_imports.py::test_import[mq_struct_dialog] PASSED
+tests/test_imports.py::test_import[mq_zone] PASSED
+tests/test_imports.py::test_import[mq_zone_dialog] PASSED
+tests/test_imports.py::test_import[new_object] PASSED
+tests/test_imports.py::test_import[new_object_dialog] PASSED
+tests/test_imports.py::test_import[new_quest] PASSED
+tests/test_imports.py::test_import[new_zone_dialog] PASSED
+tests/test_imports.py::test_import[npc_presence] PASSED
+tests/test_imports.py::test_import[object_filter_dialog] PASSED
+tests/test_imports.py::test_import[object_props] PASSED
+tests/test_imports.py::test_import[presence_dialog] PASSED
+tests/test_imports.py::test_import[props_dialog] PASSED
+tests/test_imports.py::test_import[quest_dialog] PASSED
+tests/test_imports.py::test_import[reg_file] PASSED
+tests/test_imports.py::test_import[resfile] PASSED
+tests/test_imports.py::test_import[safesave] PASSED
+tests/test_imports.py::test_import[script_catalog] PASSED
+tests/test_imports.py::test_import[script_help_dialog] PASSED
+tests/test_imports.py::test_import[soft_viewport] PASSED
+tests/test_imports.py::test_import[speech_tool] PASSED
+tests/test_imports.py::test_import[terrain_edit] PASSED
+tests/test_imports.py::test_import[terrain_texture] PASSED
+tests/test_imports.py::test_import[texture_io] PASSED
+tests/test_imports.py::test_import[tile_dialog] PASSED
+tests/test_imports.py::test_import[tile_transfer] PASSED
+tests/test_imports.py::test_import[transfer_dialog] PASSED
+tests/test_imports.py::test_import[unit_behavior] PASSED
+tests/test_imports.py::test_import[validator] PASSED
+tests/test_imports.py::test_import[viewport] PASSED
+tests/test_imports.py::test_import[water_dialog] PASSED
+tests/test_imports.py::test_import[zone_catalog] PASSED
+tests/test_imports.py::test_import[zone_exits] PASSED
+tests/test_imports.py::test_import[zone_factory] PASSED
+tests/test_imports.py::test_import[zone_load_report] PASSED
+tests/test_items.py::test_model_names_cover_most_items PASSED
+tests/test_items.py::test_clone_weapon PASSED
+tests/test_items.py::test_pnt3_rle_runs_are_bytes PASSED
+tests/test_menu_layout.py::test_every_action_in_a_menu_and_nothing_orphaned PASSED
+tests/test_minimap.py::test_minimap_matches_original_zone1 PASSED
+tests/test_model_header.py::test_header_convention_on_original_models PASSED
+tests/test_model_header.py::test_bounds_ignore_padding_vertices PASSED
+tests/test_new_hut.py::test_hut_in_zone1 SKIPPED (no game data)
+tests/test_new_quest.py::test_quest PASSED
+tests/test_new_quest.py::test_new_chains_are_start_checks PASSED
+tests/test_roundtrip.py::test_mob_roundtrip mob files: 99
+PASSED
+tests/test_roundtrip.py::test_reg_roundtrip reg files: 5
+PASSED
+tests/test_script_catalog.py::test_calls_counts_args_with_nesting_and_strings PASSED
+tests/test_script_catalog.py::test_quest_commands_exist_with_right_arity PASSED
+tests/test_script_catalog.py::test_originals_nearly_clean PASSED
+tests/test_script_catalog.py::test_help_dialog_and_about PASSED
+tests/test_soft_viewport.py::test_no_opengl_imported PASSED
+tests/test_soft_viewport.py::test_gc_off PASSED
+tests/test_soft_viewport.py::test_render_zone1 This plugin does not support propagateSizeHints()
+PASSED
+tests/test_texture_io.py::test_round_trips PASSED
+tests/test_texture_io.py::test_dds_alpha_is_uncompressed PASSED
+tests/test_texture_io.py::test_dds_dxt1_has_mips_and_header PASSED
+tests/test_tile_paint.py::test_type_lookup_blocks_of_64 PASSED
+tests/test_tile_paint.py::test_paint_tiles_roundtrip PASSED
+tests/test_tile_transfer.py::test_append_new_texture PASSED
+tests/test_tile_transfer.py::test_full_zone_needs_replace PASSED
+tests/test_validator_extra.py::test_originals_have_no_extra_issues PASSED
+tests/test_validator_extra.py::test_detects_wrong_graph_size_and_dangling_path PASSED
+tests/test_water.py::test_water_add_remove_roundtrip PASSED
+tests/test_zone_catalog.py::test_caves_listed PASSED
+tests/test_zone_catalog.py::test_set_and_roundtrip PASSED
+
+======================= 128 passed, 1 skipped in 28.63s ========================
