@@ -52,6 +52,18 @@ def split_zone_block(text, zone):
     return start, end, lines[start:end]
 
 
+def res_names(block_lines, src):
+    """(mpr_name, mob_name) from the '#res' line of a zone block (usually both == zone; the base camp bz1g has
+    'basegipat basecam')."""
+    for k, ln in enumerate(block_lines):
+        if ln.strip() == '#res':
+            for nxt in block_lines[k + 1:]:
+                w = nxt.split()
+                if w and not nxt.startswith('#'):
+                    return w[0], (w[1] if len(w) > 1 else w[0])
+    return src, src
+
+
 def clone_block(block_lines, src, new, title=None):
     """The zone block renamed, without its #exit parts."""
     eol = '\r\n' if block_lines and block_lines[0].endswith('\r\n') else '\n'
@@ -62,6 +74,7 @@ def clone_block(block_lines, src, new, title=None):
                 out.pop()                             # the "## To ..." comment of that exit
             break
         out.append(ln)
+    names = {src.lower(), *[n.lower() for n in res_names(block_lines, src)]}
     res = []
     section = None
     for ln in out:
@@ -73,7 +86,7 @@ def clone_block(block_lines, src, new, title=None):
                 parts[1] = new
                 ln = ' '.join(parts) + eol
         elif s and not s.startswith('##') and section in ('#res', '#camera'):
-            ln = ' '.join(new if w.lower() == src.lower() else w for w in s.split()) + eol
+            ln = ' '.join(new if w.lower() in names else w for w in s.split()) + eol
         res.append(ln)
     while res and not res[-1].strip():
         res.pop()
@@ -145,8 +158,6 @@ def clone_briefing_zone(game_dir, out_dir, src, new, title=None, connect=None, c
     if not NAME_RE.match(new):
         raise BriefingError('имя зоны: латиница в нижнем регистре и цифры, 2–16 знаков, начинается с буквы')
     maps = os.path.join(game_dir, 'Maps')
-    if not os.path.isfile(os.path.join(maps, src + '.mpr')) or not os.path.isfile(os.path.join(maps, src + '.mob')):
-        raise BriefingError('нет %s.mpr / %s.mob в Maps' % (src, src))
     texts = os.path.join(game_dir, 'Res', 'texts.res')
     if os.path.isfile(os.path.join(out_dir, 'Res', 'texts.res')):
         texts = os.path.join(out_dir, 'Res', 'texts.res')       # already changed copy: build on it
@@ -155,6 +166,9 @@ def clone_briefing_zone(game_dir, out_dir, src, new, title=None, connect=None, c
         raise BriefingError('в map.txt нет блока «#zone %s»' % src)
     if split_zone_block(map_txt, new) is not None:
         raise BriefingError('в map.txt уже есть зона «%s»' % new)
+    mpr_src, mob_src = res_names(split_zone_block(map_txt, src)[2], src)
+    if not os.path.isfile(os.path.join(maps, mpr_src + '.mpr')) or not os.path.isfile(os.path.join(maps, mob_src + '.mob')):
+        raise BriefingError('нет %s.mpr / %s.mob в Maps' % (mpr_src, mob_src))
     done = []
 
     def dst(rel):
@@ -163,13 +177,13 @@ def clone_briefing_zone(game_dir, out_dir, src, new, title=None, connect=None, c
         return p
 
     # landscape (zone name inside = new -> ground textures new000...)
-    mpr = mpr_parser.parse(os.path.join(maps, src + '.mpr'))
+    mpr = mpr_parser.parse(os.path.join(maps, mpr_src + '.mpr'))
     n_tex = mpr.n_texture
     mpr.zone_name = new
     mpr_writer.write(mpr, dst('Maps/%s.mpr' % new))
     done.append('Maps/%s.mpr' % new)
     for suffix in ('.mob', '-lmp.mob'):
-        p = os.path.join(maps, src + suffix)
+        p = os.path.join(maps, mob_src + suffix)
         if os.path.isfile(p):
             shutil.copy(p, dst('Maps/' + new + suffix))
             done.append('Maps/' + new + suffix)
@@ -191,7 +205,7 @@ def clone_briefing_zone(game_dir, out_dir, src, new, title=None, connect=None, c
     res = ResFile(tex_out, 'a')
     try:
         for i in range(n_tex):
-            with res.open('%s%03d.mmp' % (src, i)) as f:
+            with res.open('%s%03d.mmp' % (mpr_src, i)) as f:
                 data = f.read()
             with res.open('%s%03d.mmp' % (new, i), 'w') as f:
                 f.write(data)
