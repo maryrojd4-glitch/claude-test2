@@ -26,22 +26,23 @@ def build(game, out, hut_xy=(60.6, 136.2), hut_r=6.0, exp=100):
     #   -> check "near the ruins" -> step 1 done, step 2 active
     #   -> check "near the peasants' place" -> step 2 done, quest done.
     # Variables as in the original: q.<zone>.<quest> and q.<zone>.<quest>.<step> (1 = active, 2 = done).
-    # Every trigger prints a line to the game console (tilde): if you see them the script runs, and the stage is known.
+    # Отдельная цепочка пишет в консоль (тильда) 'Q99: scripts of this map run' - признак, что скрипты карты вообще работают.
     pt1, pt2 = hut_xy, (75.0, 139.0)
     chains = [{
         'start': True,
         'check': ('Q99 start', ['IsLess(GSGetVar(0,"%s"),1)' % VAR]),
-        'action': ('Q99 give', ['ConsoleString("Q99: script started, quest given")',
-                                'GSSetVarMax(0,"%s",1)' % VAR, 'GSSetVarMax(0,"%s.1",1)' % VAR]),
+        'action': ('Q99 give', ['GSSetVarMax(0,"%s",1)' % VAR, 'GSSetVarMax(0,"%s.1",1)' % VAR]),
         'more': [
             (('Q99 step 1', ['IsLess(DistanceUnitPoint(GetUnitOfPlayer(0,0),%g,%g),%g)' % (pt1 + (hut_r,))]),
-             ('Q99 step 1 done', ['ConsoleString("Q99: step 1 done")',
-                                  'GSSetVarMax(0,"%s.1",2)' % VAR, 'GSSetVarMax(0,"%s.2",1)' % VAR])),
+             ('Q99 step 1 done', ['GSSetVarMax(0,"%s.1",2)' % VAR, 'GSSetVarMax(0,"%s.2",1)' % VAR])),
             (('Q99 step 2', ['IsLess(DistanceUnitPoint(GetUnitOfPlayer(0,0),%g,%g),%g)' % (pt2 + (4.0,))]),
-             ('Q99 done', ['ConsoleString("Q99: step 2 done, quest complete")',
-                           'GSSetVarMax(0,"%s.2",2)' % VAR, 'GSSetVarMax(0,"%s",2)' % VAR,
+             ('Q99 done', ['GSSetVarMax(0,"%s.2",2)' % VAR, 'GSSetVarMax(0,"%s",2)' % VAR,
                            'QuestComplete(0,"%s")' % QID])),
         ],
+    }, {   # отдельная диагностическая цепочка: если консольная функция не примется, основной квест всё равно работает
+        'start': True,
+        'check': ('Q99 alive?', ['Not(IsEqual(GSGetVar(0,"Q99ALIVE"),1))']),
+        'action': ('Q99 alive', ['GSSetVar(0,"Q99ALIVE",1)', 'ConsoleString("Q99: scripts of this map run")']),
     }]
     ids = Q.add_script_chain(mob, mob, chains)
     text = Q.quest_text('Дойти до развалин',
