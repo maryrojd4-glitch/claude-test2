@@ -515,7 +515,8 @@ def add_lever_row(database_res, out_path, template, clone_from='stst57', place1=
 
 
 def place_lever_in_mob(mob_path, template, texture, src_mob, src_template='stst57', x=0.0, y=0.0, z=0.0, yaw_deg=0.0,
-                       out_path=None, name=None, keep_original=False, complection=(0.0, 0.0, 0.5)):
+                       out_path=None, name=None, keep_original=False, complection=(0.0, 0.0, 0.5),
+                       science=(1, 0, 0)):
     """keep_original=True: the stock door instance is kept as it is (template, texture, parent id), only position/rotation change.
     Adds one ID_LEVER (a door) copied from an original door instance found in `src_mob` (door flags, 2 states,
     recalc-AI-graph) and re-pointed at the new model."""
@@ -548,6 +549,10 @@ def place_lever_in_mob(mob_path, template, texture, src_mob, src_template='stst5
     mob_parser.set_field(new, 'ID_OBJROTATION', (math.cos(half), 0.0, 0.0, math.sin(half)))
     mob_parser.set_field(new, 'ID_OBJCOMPLECTION', tuple(float(v) for v in complection))
     mob_parser.set_field(new, 'ID_LEVER_CUR_STATE', 0)
+    # ID_LEVER_SCIENCE_STATS_NEW: (1,0,0) = игрок может пользоваться кликом; (8,N,0) = нужна наука N; (0,0,0) = только скрипт.
+    # Копия двери из bz11k имела (0,0,0) -> дверь не реагировала на клик (причина «не открывается ни в одном варианте»).
+    if science is not None:
+        mob_parser.configure_lever(new, science=science)
     sec.children.append(new)
     data = mob_parser.write_chunks(fields)
     out = out_path or mob_path

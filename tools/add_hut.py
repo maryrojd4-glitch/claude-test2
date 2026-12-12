@@ -20,13 +20,15 @@ mtl = os.path.join(hut, 'Hunters_hut_all.mtl')
 GROUPS = {
     'base': ['Floor_Cube.008'],
     'wall00': ['Wall_Cube.014'],        # cut into wall pieces below
-    'crown': ['2Floor_Cube.044', 'Stair_Cube.057', 'Log_Cylinder.003', 'Log1_Cylinder.001', 'Stove_Cube.006',
+    'crown': ['2Floor_Cube.044', 'Log_Cylinder.003', 'Log1_Cylinder.001', 'Stove_Cube.006',
               'Bed_Cube.049', 'Table_Cube.052', 'Cupboard_Cube.028', 'Chair_Cube.030', 'Stool_Cube.041',
               'Box_Cube.050', 'Shelves_Cube.029', 'Lock_Cube.038', 'Cover_Cube.053', 'Pillow_Plane.008',
               'Box2_Cube.064', 'Lantern_Cube.065', 'Skin_Plane.010', 'Skin2_Plane.007'],
     'crownroof': ['Roof_Cube.026'],      # name starts with crown = the roof does not block
     'door': ['door_Cube.023'],          # becomes its own openable model (template hunthdoor, a LEVER)
 }
+if os.environ.get('HUT_STAIR') == '1':      # the ladder to the loft is NOT built by default: it is non-blocking, the hero walked through it
+    GROUPS['crown'].append('Stair_Cube.057')
 FLOOR_TOP = float(os.environ.get('HUT_FLOOR', '0.2'))   # floor level above the ground (the model has 0.67)
 colors = N.read_mtl_colors(mtl)
 atlas, pal_uv = HT.build_atlas(colors)
