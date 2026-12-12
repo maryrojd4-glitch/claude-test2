@@ -55,7 +55,7 @@ def late_setup():
     """После создания QApplication: свои диалоги выбора файла вместо системных."""
     from PySide6.QtCore import Qt, QCoreApplication
     from PySide6.QtWidgets import QFileDialog
-    if not os.environ.get('MODMAKER_HW_GL'):
+    if os.environ.get('MODMAKER_GL') == '1' and not os.environ.get('MODMAKER_HW_GL'):
         QCoreApplication.setAttribute(Qt.AA_UseSoftwareOpenGL, True)
 
     # Раньше здесь подменялись статические методы QFileDialog на обёртки с options=...
@@ -114,19 +114,10 @@ class gc_paused:
 
 
 def setup_gc():
-    """Сборку мусора ведём из основного потока Qt по таймеру, а не посреди произвольного кода."""
+    """Сборщик мусора выключен ПОЛНОСТЬЮ и никогда не вызывается: падение происходило внутри gc.collect().
+    Утечек памяти для сеанса редактора это не создаёт (циклов мало, программа не работает днями)."""
     import gc
-    from PySide6.QtCore import QTimer, QCoreApplication
     gc.disable()
-    gc.set_threshold(100000, 50, 50)
-
-    def collect():
-        try:
-            gc.collect()
-        except Exception:
-            pass
-    t = QTimer(QCoreApplication.instance())
-    t.setInterval(5000)
-    t.timeout.connect(collect)
-    t.start()
-    return t
+    gc.set_threshold(0)      # 0 = автоматическая сборка выключена
+    trace('GC выключен полностью')
+    return None

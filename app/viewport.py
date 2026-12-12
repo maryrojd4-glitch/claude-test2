@@ -9,11 +9,20 @@ import daylight
 import math
 import time
 
-from OpenGL import GL as gl
-from OpenGL import GLU as glu
 from PySide6.QtCore import Qt, QPoint, QTimer, Signal
 from PySide6.QtGui import QSurfaceFormat
-from PySide6.QtOpenGLWidgets import QOpenGLWidget
+from PySide6.QtWidgets import QWidget
+
+# OpenGL по умолчанию ВЫКЛЮЧЕН: карта рисуется программно (вид сверху, QPainter), ничего из OpenGL
+# даже не импортируется. Старый 3D-режим: переменная окружения MODMAKER_GL=1.
+USE_GL = os.environ.get('MODMAKER_GL') == '1'
+gl = glu = None
+if USE_GL:
+    from OpenGL import GL as gl
+    from OpenGL import GLU as glu
+    from PySide6.QtOpenGLWidgets import QOpenGLWidget as _ViewBase
+else:
+    _ViewBase = QWidget
 
 from pathlib import Path
 
@@ -109,9 +118,13 @@ class TerrainMesh:
     def rebuild(self, keys):
         """Re-derives the drawing of the given sectors after their heights changed
         (their ground-texture images and GL textures are kept)."""
+        keys = list(keys)
         for key in keys:
             if key in self.mpr.sectors:
                 self._build_sector(key)
+        cb = getattr(self, 'on_change', None)
+        if cb is not None:
+            cb(keys)
 
     def _build_sector(self, key):
         mpr = self.mpr
@@ -172,6 +185,9 @@ class TerrainMesh:
             return
         entry['image'] = img
         self._baked[key] = img
+        cb = getattr(self, 'on_change', None)
+        if cb is not None:
+            cb([key])
         if entry.get('gl_tex') is not None:
             entry['free_tex'] = entry['gl_tex']
             entry['gl_tex'] = None
@@ -721,13 +737,13 @@ def mob_parser_find(rec, name):
     return mob_parser.find_first(rec.children, name)
 
 
-class Viewport(QOpenGLWidget):
+class _ViewportCore(_ViewBase):
     statusChanged = Signal(str)
 
     def __init__(self, parent=None):
-        fmt = _surface_format()
         super().__init__(parent)
-        self.setFormat(fmt)
+        if USE_GL:
+            self.setFormat(_surface_format())
 
         self.terrain = None  # TerrainMesh
         self.figures = []    # list[FigureInstance]
@@ -2126,3 +2142,12 @@ class Viewport(QOpenGLWidget):
             self.nudge_selected(dx=dx * step, dy=dy * step)
         else:
             super().keyPressEvent(event)
+
+
+if USE_GL:
+    Viewport = _ViewportCore
+else:
+    from soft_viewport import SoftMixin
+
+    class Viewport(SoftMixin, _ViewportCore):
+        pass
