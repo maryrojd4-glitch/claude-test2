@@ -1,0 +1,33 @@
+name: glow
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install Pillow numpy pytest
+      - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p game_data /tmp/rel
+          gh release download PZ-1 -p '*.zip' -D /tmp/rel
+          for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d game_data; done
+          mkdir -p glow_out
+          python tools/add_column_glow.py game_data glow_out
+          cat > glow_out/README.txt <<'TXT'
+          Светящаяся колонна (zone1, колонна у развалин около 60.6; 136.2). ТЕСТ, на КОПИЮ игры. Скриптов нет.
+          Три голубо-белых источника света по высоте колонны и один статичный источник частиц (как у костров).
+          Если свет не виден — напиши, цветной ли он вообще (у оригинальных карт цвет всегда белый).
+          Файл: Maps/zone1.mob
+          TXT
+          find glow_out -name '*.bak' -delete
+          cd glow_out && zip -qr ../glow.zip . && cd ..
+          gh release delete glow-mod -y --cleanup-tag 2>/dev/null || true
+          gh release create glow-mod glow.zip --title "Светящаяся колонна" --notes "README внутри"
