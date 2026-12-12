@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install
-        run: pip install PySide6 PyOpenGL Pillow pyinstaller
+        run: pip install PySide6 PyOpenGL Pillow numpy pyinstaller
       - name: Build
         shell: bash
         run: |
