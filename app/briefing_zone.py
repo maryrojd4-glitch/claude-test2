@@ -249,7 +249,7 @@ def _exits_of(block_lines):
 
 
 def connect_to_world(new_text, orig_text, src, new, outer='gz1g', outer_exit=3, deploy=None, remove=None,
-                     edge=None, title='Briefing', edge_position='-2.30 0.15 0.80', outer_title='To briefing zone'):
+                     edge=None, title='Briefing', edge_position=None, outer_title='To briefing zone'):
     """Wires the cloned briefing zone into the global map the way the game does for its own camps:
          outer game zone, exit <outer_exit>  ->  <new> 1
          <new>, exit 1                       ->  edge zone <edge> 1        (the original's exit geometry is kept)
@@ -290,7 +290,13 @@ def connect_to_world(new_text, orig_text, src, new, outer='gz1g', outer_exit=3, 
         outer_exit_lines += [ln('#deploy'), ln(*deploy)]
     if remove:
         outer_exit_lines += [ln('#remove'), ln(*remove)]
-    edge_lines = [eol, eol, ln('##', 'WAY from', outer, 'to', new), ln('#zone', edge, 'ingos edge'),
+    # остров (gipat / ingos / suslanger) берём у внешней зоны, а не «ingos» по умолчанию; точка пути на глобусе -
+    # у оригинального ребра <outer>_<src>, если оно есть, иначе середина между внешней зоной и новой
+    zl = [t.split() for t in split_zone_block(orig_text, outer)[2] if t.startswith('#zone')]
+    island = zl[0][2] if zl and len(zl[0]) > 2 else 'gipat'
+    if edge_position is None:
+        edge_position = _position_of(orig_text, '%s_%s' % (outer, src)) or _position_of(orig_text, outer) or '0 0 0'
+    edge_lines = [eol, eol, ln('##', 'WAY from', outer, 'to', new), ln('#zone', edge, island, 'edge'),
                   ln('#position'), ln(edge_position), eol, ln('## To', outer), ln('#exit 1'), ln(outer, outer_exit)]
     lines = lines[:cut] + outer_exit_lines + lines[cut:]
     text = ''.join(lines)
@@ -300,6 +306,17 @@ def connect_to_world(new_text, orig_text, src, new, outer='gz1g', outer_exit=3, 
     cut = o[1]
     lines = lines[:cut] + [ln('################################################')] + edge_lines[1:] + [eol] + lines[cut:]
     return ''.join(lines)
+
+
+def _position_of(text, zone):
+    found = split_zone_block(text, zone)
+    if not found:
+        return None
+    lines = found[2]
+    for k, l in enumerate(lines):
+        if l.strip() == '#position' and k + 1 < len(lines) and lines[k + 1].strip():
+            return lines[k + 1].strip()
+    return None
 
 
 def parse_exits(text, zone):

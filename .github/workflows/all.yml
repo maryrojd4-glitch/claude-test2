@@ -1,0 +1,48 @@
+name: all-in-one
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install Pillow numpy pytest
+      - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p game_data hut_src /tmp/rel
+          gh release download PZ-1 -p '*.zip' -D /tmp/rel
+          for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d game_data; done
+          gh release download Hunterhouse -D hut_src
+          GAME_DIR=game_data python -m pytest tests/test_briefing_island.py tests/test_new_quest.py -q
+          for V in A C; do
+            O=out_$V
+            if [ $V = C ]; then export HUT_DOOR=nospot; else unset HUT_DOOR; fi
+            python tools/add_hut.py game_data $O hut_src
+            python tools/hut_graph.py game_data $O
+            python tools/add_quest.py game_data $O
+            python tools/add_column_glow.py game_data $O
+            python tools/clone_bz.py game_data $O bz1g bz21g 'Новое жилище (копия базы Гипата bz1g)' gz1g 3 68.5,129,74.5,135 69,138.2,74.5,141.5
+            cat > $O/README.txt <<'TXT'
+          ВСЁ В ОДНОМ (zone1): домик охотника с дверью + квест «Дойти до развалин» + светящаяся колонна №6 + вход в брифинг-зону bz21g
+          (копия базы Гипата bz1g, остров Гипат). Ставить в КОПИЮ игры с заменой файлов (оригиналы сохрани).
+          ВАЖНО: начни НОВУЮ игру. Сохранение (save), сделанное раньше, хранит старую копию карты: изменений в нём не будет.
+          Что смотреть:
+            1) квест «Дойти до развалин» появляется сразу в журнале; в консоли (тильда) строка "Q99: scripts of this map run" (может не напечататься, это не страшно);
+            2) колонна №6 (60.6; 136.2) светится голубым; колонна низкая, около 0.9 высотой, свет идёт вверх от неё;
+            3) домик в (70; 140). Дверь: подойти, значок рычага, герой должен остаться СНАРУЖИ и открыть дверь; зайти в дом = перенос в брифинг-зону;
+            4) на глобальной карте новая база на Гипате, возврат из неё ставит героя к двери домика снаружи.
+          Вариант A: у двери есть точки подхода (герой встаёт снаружи). Вариант C (только если A не сработал): без точек подхода (герой идёт к центру дома).
+          Файлы: Maps/zone1.mob, bz21g.mob/.mpr, Camera/bz21g.cam, Res/figures.res, Res/textures.res, Res/database.res, Res/texts.res.
+          TXT
+            find $O -name '*.bak' -delete
+            (cd $O && zip -qr ../all_$V.zip .)
+          done
+          gh release delete all-in-one -y --cleanup-tag 2>/dev/null || true
+          gh release create all-in-one all_A.zip all_C.zip --title "Всё в одном (домик, квест, колонна, брифинг)" --notes "README внутри. Начинать НОВУЮ игру."

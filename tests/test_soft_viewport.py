@@ -46,3 +46,10 @@ def test_render_zone1():
     v._handle_click(QPoint(450, 350))
     v.toggle_top_view()
     assert v._terrain_hit(QPoint(450, 350)) is not None
+
+
+def test_soft_viewport_does_not_import_numpy():
+    """У пользователя exe падал на «Importing the numpy C-extensions failed»: вид сверху обходится без numpy."""
+    import re
+    src = open(os.path.join(os.path.dirname(__file__), '..', 'app', 'soft_viewport.py'), encoding='utf-8').read()
+    assert not re.search(r'^\s*(import numpy|from numpy)', src, re.M)

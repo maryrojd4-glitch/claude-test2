@@ -9,8 +9,7 @@ SoftMixin подмешивается к Viewport (viewport.py), когда MODMA
 двигать карту. Колесо: масштаб к точке под курсором."""
 import math
 
-import numpy as np
-from PIL import Image
+from PIL import Image, ImageChops
 from PySide6.QtCore import Qt, QPointF, QRectF
 from PySide6.QtGui import (QColor, QImage, QPainter, QPen, QBrush, QPolygonF, QPainterPath, QFont)
 
@@ -19,10 +18,10 @@ import terrain_edit
 import unit_behavior
 
 
-def _qimage(arr):
-    arr = np.ascontiguousarray(arr, dtype=np.uint8)
-    h, w = arr.shape[:2]
-    return QImage(arr.data, w, h, 4 * w, QImage.Format_RGBA8888).copy()
+def _pil_qimage(img):
+    img = img.convert('RGBA')
+    w, h = img.size
+    return QImage(img.tobytes(), w, h, 4 * w, QImage.Format_RGBA8888).copy()
 
 
 KIND_COLORS = {
@@ -66,48 +65,57 @@ class SoftMixin:
         n = mpr_parser.N_TILE
         entry = self.terrain.sectors_draw.get(key) or {}
         pil = entry.get('image')
+        side = 128
         if pil is not None:
-            side = 128
-            base = np.asarray(pil.convert('RGB').resize((side, side), Image.BILINEAR), dtype=np.float32)
+            base = pil.convert('RGB').resize((side, side), Image.BILINEAR)
         else:
-            side = 128
-            tiles = np.zeros((n, n, 3), dtype=np.float32)
+            small = Image.new('RGB', (n, n))
+            spx = small.load()
             for row in range(n):
                 for col in range(n):
                     t = sec.land_tiles[row][col]
                     tt = terrain_edit.tile_type(mpr, t.texture, t.index)
                     c = mpr_parser.TILE_TYPE_COLORS[tt % len(mpr_parser.TILE_TYPE_COLORS)]
-                    tiles[n - 1 - row, col] = (c[0] * 255, c[1] * 255, c[2] * 255)
-            base = np.asarray(Image.fromarray(tiles.astype(np.uint8)).resize((side, side), Image.NEAREST),
-                              dtype=np.float32)
-        # рельеф: высоты вершин -> светотень (свет с северо-запада)
+                    spx[col, n - 1 - row] = (int(c[0] * 255), int(c[1] * 255), int(c[2] * 255))
+            base = small.resize((side, side), Image.NEAREST)
+        # рельеф: высоты вершин -> светотень (свет с северо-запада), без numpy
         nv = mpr_parser.N_VERTEX
-        hts = np.zeros((nv, nv), dtype=np.float32)
+        hts = [[sec.land_vertices[ry][rx].world_z(mpr.max_z) for rx in range(nv)] for ry in range(nv)]
+
+        def _d(get, i):
+            if i == 0:
+                return get(1) - get(0)
+            if i == nv - 1:
+                return get(nv - 1) - get(nv - 2)
+            return (get(i + 1) - get(i - 1)) / 2.0
+        shade = Image.new('L', (nv, nv))
+        spx = shade.load()
         for ry in range(nv):
-            row = sec.land_vertices[ry]
             for rx in range(nv):
-                hts[ry, rx] = row[rx].world_z(mpr.max_z)
-        gy, gx = np.gradient(hts)
-        shade = np.clip(1.0 + 0.55 * (-gx + gy), 0.6, 1.4)
-        shade = np.flipud(shade).astype(np.float32)
-        sh = np.asarray(Image.fromarray(shade, mode='F').resize((side, side), Image.BILINEAR), dtype=np.float32)
-        rgb = np.clip(base * sh[..., None], 0, 255)
+                gy = _d(lambda k: hts[k][rx], ry)
+                gx = _d(lambda k: hts[ry][k], rx)
+                v = min(max(1.0 + 0.55 * (-gx + gy), 0.6), 1.4)
+                spx[rx, nv - 1 - ry] = int((v - 0.6) / 0.8 * 255 + 0.5)
+        sh = shade.resize((side, side), Image.BILINEAR)
+        dark = base.point(lambda x: int(x * 0.6))
+        lit = ImageChops.multiply(base, Image.merge('RGB', (sh, sh, sh))).point(lambda x: int(x * 0.8))
+        rgb = ImageChops.add(dark, lit)
         # вода
         if getattr(sec, 'has_water', False):
+            px = side // n
             for row in range(n):
                 for col in range(n):
                     m = sec.water_material[row][col]
                     if m < 0 or m >= len(mpr.materials):
                         continue
                     mat = mpr.materials[m]
-                    px = side // n
-                    y0 = (n - 1 - row) * px
-                    x0 = col * px
-                    wc = np.array([mat[1], mat[2], mat[3]], dtype=np.float32)
-                    wc = wc * 255 if wc.max() <= 1.0 else wc
-                    rgb[y0:y0 + px, x0:x0 + px] = rgb[y0:y0 + px, x0:x0 + px] * 0.4 + wc * 0.6
-        out = np.dstack([rgb, np.full((side, side), 255, dtype=np.float32)])
-        img = _qimage(out)
+                    wc = [mat[1], mat[2], mat[3]]
+                    if max(wc) <= 1.0:
+                        wc = [c * 255 for c in wc]
+                    box = (col * px, (n - 1 - row) * px, col * px + px, (n - 1 - row) * px + px)
+                    tint = Image.new('RGB', (px, px), tuple(int(min(max(c, 0), 255)) for c in wc))
+                    rgb.paste(Image.blend(rgb.crop(box), tint, 0.6), box)
+        img = _pil_qimage(rgb)
         self._sec_cache[key] = img
         return img
 
@@ -217,8 +225,9 @@ class SoftMixin:
         bb = getattr(inst, '_soft_bb', None)
         if bb is None:
             if inst.positions:
-                a = np.asarray(inst.positions, dtype=np.float32)
-                bb = (float(a[:, 0].min()), float(a[:, 1].min()), float(a[:, 0].max()), float(a[:, 1].max()))
+                xs = [p[0] for p in inst.positions]
+                ys = [p[1] for p in inst.positions]
+                bb = (float(min(xs)), float(min(ys)), float(max(xs)), float(max(ys)))
             else:
                 bb = (-0.3, -0.3, 0.3, 0.3)
             inst._soft_bb = bb
@@ -297,20 +306,24 @@ class SoftMixin:
             return
         a = getattr(inst, '_soft_pos', None)
         if a is None:
-            a = np.asarray(inst.positions, dtype=np.float32)
+            a = [(float(q[0]), float(q[1])) for q in inst.positions]
+            flat = [int(i) for t in inst.triangles for i in (t if isinstance(t, (tuple, list)) else (t,))]
             inst._soft_pos = a
-            inst._soft_tri = np.asarray(inst.triangles, dtype=np.int64).reshape(-1, 3)
+            inst._soft_tri = [tuple(flat[i:i + 3]) for i in range(0, len(flat) - 2, 3)]
         tri = inst._soft_tri
         ang = math.radians(inst.yaw_deg)
         ca, sa = math.cos(ang), math.sin(ang)
-        wx = inst.x + a[:, 0] * ca + a[:, 1] * sa
-        wy = inst.z + (-a[:, 0] * sa + a[:, 1] * ca)
         s = self._scale()
-        sx = self.width() / 2.0 + (wx - self.target[0]) * s
-        sy = self.height() / 2.0 - (wy - self.target[2]) * s
+        cx, cy = self.width() / 2.0, self.height() / 2.0
+        tx, tz = self.target[0], self.target[2]
+        sx, sy = [], []
+        for ax_, ay_ in a:
+            wx = inst.x + ax_ * ca + ay_ * sa
+            wy = inst.z + (-ax_ * sa + ay_ * ca)
+            sx.append(cx + (wx - tx) * s)
+            sy.append(cy - (wy - tz) * s)
         path = QPainterPath()
-        for t in tri[:4000]:
-            i, j, k = int(t[0]), int(t[1]), int(t[2])
+        for i, j, k in tri[:4000]:
             path.moveTo(sx[i], sy[i])
             path.lineTo(sx[j], sy[j])
             path.lineTo(sx[k], sy[k])
@@ -343,10 +356,13 @@ class SoftMixin:
         if rgba is None:
             self._ai_image = None
         else:
-            a = np.clip(np.asarray(rgba, dtype=np.float32), 0.0, 1.0).copy()
+            # rgba — массив numpy от ai_overlay (он уже импортирован там); здесь numpy не импортируем
+            a = (rgba.clip(0.0, 1.0) * 255.0).astype('float32')
             a[..., 3] *= alpha
             self._ai_extent = a.shape[:2]
-            self._ai_image = _qimage(np.flipud(a * 255.0))
+            a = a[::-1].astype('uint8')
+            h, w = a.shape[:2]
+            self._ai_image = QImage(a.tobytes(), w, h, 4 * w, QImage.Format_RGBA8888).copy()
         self._ai_overlay = None if rgba is None else (rgba, alpha)
         self.update()
 

@@ -19,7 +19,8 @@ LIGHTS = [(0.8, (0.35, 0.75, 1.0), 6.0), (2.6, (0.55, 0.85, 1.0), 7.5), (4.4, (0
 def build(game, out, x=COLUMN[0], y=COLUMN[1]):
     os.makedirs(os.path.join(out, 'Maps'), exist_ok=True)
     mob = os.path.join(out, 'Maps', 'zone1.mob')
-    shutil.copy(os.path.join(game, 'Maps', 'zone1.mob'), mob)
+    if not os.path.exists(mob):      # уже собранная копия (домик/квест) - достраиваем на ней
+        shutil.copy(os.path.join(game, 'Maps', 'zone1.mob'), mob)
     mpr = mpr_parser.parse(os.path.join(game, 'Maps', 'zone1.mpr'))
     ground = terrain_edit.get_height(mpr, int(round(x)), int(round(y)))
     tf, _ = mob_parser.parse_mob_file(os.path.join(game, 'Maps', 'bz11k.mob'))
@@ -27,12 +28,17 @@ def build(game, out, x=COLUMN[0], y=COLUMN[1]):
     tl, tp = mob_parser.find_first(ts.children, 'ID_LIGHT'), mob_parser.find_first(ts.children, 'ID_PARTICL')
     fields, _ = mob_parser.parse_mob_file(mob)
     sec = mob_scene._find_objsection(fields)
+    # номера объектов в карте общие для всех типов (в bz11k: свет 4547, частицы 4549), поэтому берём следующие свободные
+    used = [c.value for o in sec.children for c in (o.children or [])
+            if c.name in ('ID_NID', 'ID_LIGHT_ID', 'ID_SOUND_ID', 'ID_PARTICL_ID') and isinstance(c.value, int)]
+    nid = max(used) + 1
     for i, (dz, col, rad) in enumerate(LIGHTS, 1):
         L = mob_parser.add_light_object(sec, tl, 'ColumnGlow-%d' % i, (x, y, round(ground + dz, 2)))
-        mob_parser.set_field(L, 'ID_LIGHT_ID', 9000 + i)
+        mob_parser.set_field(L, 'ID_LIGHT_ID', nid)
+        nid += 1
         mob_parser.configure_light(L, color=col, radius=rad, shadow=0)
     P = mob_parser.add_particle_object(sec, tp, 'ColumnFire', (x, y, round(ground + 0.3, 2)))
-    mob_parser.set_field(P, 'ID_PARTICL_ID', 9001)
+    mob_parser.set_field(P, 'ID_PARTICL_ID', nid)
     mob_parser.configure_particle(P, type_code=8193, scale=0.5)
     data = mob_parser.write_chunks(fields)
     with open(mob + '.tmp', 'wb') as f:
