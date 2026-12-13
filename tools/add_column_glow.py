@@ -37,13 +37,23 @@ def build(game, out, x=COLUMN[0], y=COLUMN[1]):
         mob_parser.set_field(L, 'ID_LIGHT_ID', nid)
         nid += 1
         mob_parser.configure_light(L, color=col, radius=rad, shadow=0)
-    P = mob_parser.add_particle_object(sec, tp, 'ColumnFire', (x, y, round(ground + 0.3, 2)))
-    mob_parser.set_field(P, 'ID_PARTICL_ID', nid)
-    mob_parser.configure_particle(P, type_code=8193, scale=0.5)
     data = mob_parser.write_chunks(fields)
     with open(mob + '.tmp', 'wb') as f:
         f.write(data)
     os.replace(mob + '.tmp', mob)
+    # статические ID_LIGHT в игре не видны, а частица 8193 - это костёр с дымом, поэтому свечение делаем скриптом:
+    # динамический голубой свет + кольцо эффектов (те же, что в тесте лучей) вокруг и над колонной
+    import new_quest as Q
+    z0 = round(ground, 2)
+    lines = ['GSSetVar(0,"COLGLOW",1)', 'CreatePointLight(9500,%g,%g,%g,9,70,140,255)' % (x, y, z0 + 2.0),
+             'CreatePointLight(9501,%g,%g,%g,6,150,200,255)' % (x, y, z0 + 0.8)]
+    pid = 9510
+    for dz, name, sc in ((0.3, 'Portal', 0.3), (1.2, 'PortalStar', 0.25), (2.2, 'Teleport', 0.3), (3.2, 'StartTrans', 0.4)):
+        lines.append('CreateParticleSource(%d,%g,%g,%g,%g,"%s")' % (pid, x, y, z0 + dz, sc, name))
+        pid += 1
+    near = 'IsLess(DistanceUnitPoint(GetUnitOfPlayer(0,0),%g,%g),40)' % (x, y)
+    Q.add_script_chain(mob, mob, [{'start': True, 'check': ('Column glow', ['Not(IsEqual(GSGetVar(0,"COLGLOW"),1))', near]),
+                                   'action': ('Column glow create', lines)}])
     return ground
 
 

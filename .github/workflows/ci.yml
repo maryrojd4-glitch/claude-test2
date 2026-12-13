@@ -11,6 +11,7 @@ jobs:
       QT_QPA_PLATFORM: offscreen
       GAME_DIR: ${{ github.workspace }}/game_data
       SHOT_DIR: ${{ github.workspace }}/shots
+      DUMP_IMG: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

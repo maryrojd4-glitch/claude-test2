@@ -14,6 +14,7 @@ from PySide6.QtCore import Qt, QPointF, QRectF
 from PySide6.QtGui import (QColor, QImage, QPainter, QPen, QBrush, QPolygonF, QPainterPath, QFont)
 
 import mpr_parser
+from soft3d import Soft3D
 import terrain_edit
 import unit_behavior
 
@@ -31,13 +32,14 @@ KIND_COLORS = {
 SECTOR = mpr_parser.N_VERTEX - 1          # 32 мировых единицы
 
 
-class SoftMixin:
+class SoftMixin(Soft3D):
     # ---- кэш ландшафта --------------------------------------------------
 
     def _soft_init(self):
         if getattr(self, '_soft_ready', False):
             return
         self._soft_ready = True
+        self._s3_init()
         self._sec_cache = {}        # (sx, sy) -> QImage
         self._ai_image = None
         self._ai_extent = None
@@ -48,9 +50,11 @@ class SoftMixin:
         self._soft_init()
         if keys is None:
             self._sec_cache.clear()
+            self._terr3 = {}
         else:
             for k in keys:
                 self._sec_cache.pop(k, None)
+            self._terr3 = {c: v for c, v in self._terr3.items() if c[0] not in set(keys)}
         self.update()
 
     def _sector_image(self, key):
@@ -156,6 +160,9 @@ class SoftMixin:
         if self.terrain is None:
             p.setPen(QColor(200, 200, 200))
             p.drawText(QRectF(0, 0, w, h), Qt.AlignCenter, 'Откройте карту (.mpr)')
+            return
+        if self.is_3d():
+            self._paint3d(p)
             return
         mpr = self.terrain.mpr
         s = self._scale()
@@ -372,9 +379,6 @@ class SoftMixin:
 
     # ---- камера -----------------------------------------------------------
 
-    def toggle_top_view(self):
-        self.statusChanged.emit('Вид всегда сверху (без OpenGL)')
-
     def _release_gl_lists(self, terrain_too=False):
         if terrain_too:
             self.mark_sectors_dirty()
@@ -397,6 +401,8 @@ class SoftMixin:
     def _terrain_hit(self, pos):
         if self.terrain is None:
             return None
+        if self.is_3d():
+            return self._terrain_hit3(pos)
         mpr = self.terrain.mpr
         wx, wy = self._s2w(pos.x(), pos.y())
         if not (0 <= wx <= mpr.world_w and 0 <= wy <= mpr.world_h):
@@ -415,6 +421,8 @@ class SoftMixin:
         return inside
 
     def _pick_instance(self, pos):
+        if self.is_3d():
+            return self._pick_instance3(pos)
         wx, wy = self._s2w(pos.x(), pos.y())
         s = self._scale()
         tol = 8.0 / s                           # 8 пикселей: маркеры и тонкие детали
@@ -455,6 +463,8 @@ class SoftMixin:
                 self._paint_at(self._last_pos)
             else:
                 self._dragging_rotate = True        # здесь: «тянем карту левой кнопкой»
+        elif event.button() == Qt.RightButton and self.is_3d():
+            self._dragging_orbit = True
         elif event.button() in (Qt.RightButton, Qt.MiddleButton):
             self._dragging_pan = True
         self.setFocus()
@@ -466,6 +476,13 @@ class SoftMixin:
         self._last_pos = pos
         if self._painting:
             self._paint_at(pos)
+        elif getattr(self, '_dragging_orbit', False):
+            self._orbit3(dx, dy)
+            self.update()
+        elif self.is_3d() and (self._dragging_pan or (self._dragging_rotate and
+                                                      (pos - self._press_pos).manhattanLength() > 4)):
+            self._pan3(dx, dy)
+            self.update()
         elif self._dragging_pan or (self._dragging_rotate and
                                     (pos - self._press_pos).manhattanLength() > 4):
             s = self._scale()
@@ -492,8 +509,14 @@ class SoftMixin:
                 self._handle_click(pos)
         elif event.button() in (Qt.RightButton, Qt.MiddleButton):
             self._dragging_pan = False
+            self._dragging_orbit = False
 
     def wheelEvent(self, event):
+        if self.is_3d():
+            factor = 0.85 if event.angleDelta().y() > 0 else 1.0 / 0.85
+            self.distance = max(6.0, min(3000.0, self.distance * factor))
+            self.update()
+            return
         pos = event.position()
         before = self._s2w(pos.x(), pos.y())
         factor = 0.85 if event.angleDelta().y() > 0 else 1.0 / 0.85

@@ -127,8 +127,8 @@ print('door: width %.2f m, thickness %.2f m, z %.2f..%.2f, hinge (%.2f, %.2f), o
          info['normal_out'], info['angle_deg']))
 nx, ny = info['normal_out']
 cx, cy = info['centre']
-place1 = (cx + nx * 2.0, cy + ny * 2.0)      # where the character stands outside (original door: +2 / -1 along the normal)
-place2 = (cx - nx * 1.0, cy - ny * 1.0)      # ... and inside
+place1 = (cx + nx * 1.3, cy + ny * 1.3)      # where the character stands outside (original door: +2 / -1 along the normal)
+place2 = (cx - nx * 0.8, cy - ny * 0.8)      # ... and inside
 
 for rel in ('Res/figures.res', 'Res/textures.res', 'Res/database.res', 'Maps/zone1.mob'):
     os.makedirs(os.path.dirname(os.path.join(out, rel)), exist_ok=True)

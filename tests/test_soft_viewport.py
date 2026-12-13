@@ -8,6 +8,18 @@ SHOTS = os.environ.get('SHOT_DIR', '/tmp/shots')
 os.makedirs(SHOTS, exist_ok=True)
 
 
+def _dump(img, name):
+    """Картинку в лог CI (base64 jpeg), чтобы её можно было посмотреть: артефакты отсюда не скачать."""
+    import base64, time
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    small = img.scaled(img.width() // 2, img.height() // 2)
+    ba = QByteArray()
+    buf = QBuffer(ba)
+    buf.open(QIODevice.WriteOnly)
+    small.save(buf, 'JPG', 72)
+    print('\n@@IMG %s %s@@' % (name, base64.b64encode(bytes(ba)).decode()))
+
+
 def test_no_opengl_imported():
     import sys, viewport
     assert not viewport.USE_GL
@@ -32,6 +44,7 @@ def test_render_zone1():
     mpr = os.path.join(GAME, 'Maps', 'zone1.mpr')
     v.load_mpr(mpr)
     v.load_mob_objects(mpr[:-4] + '.mob', limit=1500, real_path=mpr[:-4] + '.mob')
+    v.view_pitch, v.view_yaw = 90.0, 0.0       # сначала проверяем вид сверху
     v.target[0], v.target[2], v.distance = 70.0, 140.0, 60.0
     for _ in range(5):
         app.processEvents()
@@ -42,9 +55,37 @@ def test_render_zone1():
     v.distance = 600
     app.processEvents()
     v.grabFramebuffer().save(os.path.join(SHOTS, 'soft_zone1_all.png'))
+    # --- объёмный вид (по умолчанию): другая картинка, чем сверху, и видны модели
+    import time
+    v.toggle_top_view()
+    v.target[0], v.target[2], v.distance = 70.0, 140.0, 45.0
+    assert v.is_3d()
+    t0 = time.time()
+    v.grabFramebuffer()
+    print('3D frame seconds: %.2f' % (time.time() - t0))
+    for yaw, pitch in ((0, 50), (35, 35), (200, 60)):
+        v.view_yaw, v.view_pitch = yaw, pitch
+        app.processEvents()
+        im = v.grabFramebuffer()
+        im.save(os.path.join(SHOTS, 'soft3d_%d_%d.png' % (yaw, pitch)))
+        if os.environ.get('DUMP_IMG'):
+            _dump(im, 'soft3d_%d_%d' % (yaw, pitch))
+        cols = {im.pixel(x, y) for x in range(0, im.width(), 7) for y in range(0, im.height(), 7)}
+        assert len(cols) > 40, (yaw, pitch, len(cols))
+    assert v._terrain_hit(QPoint(450, 350)) is not None
+    assert v._pick_instance(QPoint(450, 350)) is None or hasattr(v._pick_instance(QPoint(450, 350)), 'x')
+    v._pan3(30, -20)
+    v._orbit3(40, 10)
+    v.distance = 300
+    app.processEvents()
+    fr = v.grabFramebuffer()
+    fr.save(os.path.join(SHOTS, 'soft3d_far.png'))
+    if os.environ.get('DUMP_IMG'):
+        _dump(fr, 'soft3d_far')
+    v.toggle_top_view()
+    assert not v.is_3d()
     # выбор кликом по центру окна не должен падать
     v._handle_click(QPoint(450, 350))
-    v.toggle_top_view()
     assert v._terrain_hit(QPoint(450, 350)) is not None
 
 
