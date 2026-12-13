@@ -55,14 +55,30 @@ void __cdecl probe_log(int id, DWORD self, DWORD* sp) {
 STUB(0) STUB(1) STUB(2) STUB(3) STUB(4) STUB(5) STUB(6) STUB(7) STUB(8)
 static void (*stubs[NHOOK])(void) = {stub0,stub1,stub2,stub3,stub4,stub5,stub6,stub7,stub8};
 
+static char logpath[MAX_PATH * 2];
+static DWORD logerr;
+
 static DWORD WINAPI worker(LPVOID p) {
     char path[MAX_PATH];
     GetModuleFileNameA(NULL, path, MAX_PATH);
     char* s = strrchr(path, '\\'); if (s) *(s + 1) = 0;
     strcat(path, "layout_probe.log");
+    lstrcpyA(logpath, path);
     logf = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    Sleep(3000); /* пусть игра распакуется/инициализируется */
+    if (logf == INVALID_HANDLE_VALUE) {        /* папка игры недоступна для записи - пишем во временную */
+        logerr = GetLastError();
+        char t[MAX_PATH]; GetTempPathA(MAX_PATH, t);
+        lstrcpyA(logpath, t); lstrcatA(logpath, "layout_probe.log");
+        logf = CreateFileA(logpath, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    }
     char b[200]; DWORD w;
+    {   /* видимый признак, что плагин загрузился */
+        wchar_t msg[1200]; wchar_t wp[MAX_PATH * 2];
+        MultiByteToWideChar(CP_ACP, 0, logpath, -1, wp, MAX_PATH * 2);
+        wsprintfW(msg, L"Плагин ei_layout_probe загружен.\nЖурнал: %s\n(ошибка записи в папку игры: %lu)\n\nНажми OK и откройте инвентарь.", wp, logerr);
+        MessageBoxW(NULL, msg, L"EI layout probe", MB_OK | MB_TOPMOST | MB_SETFOREGROUND);
+    }
+    Sleep(2000); /* пусть игра распакуется/инициализируется */
     for (int i = 0; i < NHOOK; i++) {
         BYTE* t = (BYTE*)(size_t)sites[i].addr;
         int ok = !IsBadReadPtr(t, 8) && memcmp(t, sites[i].bytes, sites[i].len) == 0;
@@ -85,6 +101,11 @@ static DWORD WINAPI worker(LPVOID p) {
 }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r) {
-    if (reason == DLL_PROCESS_ATTACH) { DisableThreadLibraryCalls(h); CreateThread(NULL, 0, worker, NULL, 0, NULL); }
+    if (reason == DLL_PROCESS_ATTACH) {
+        HMODULE pin;
+        GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCSTR)DllMain, &pin);  /* чтобы загрузчик Miles не выгрузил */
+        DisableThreadLibraryCalls(h);
+        CreateThread(NULL, 0, worker, NULL, 0, NULL);
+    }
     return TRUE;
 }

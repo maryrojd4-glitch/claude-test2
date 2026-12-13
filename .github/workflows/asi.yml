@@ -13,14 +13,20 @@ jobs:
       - name: build
         run: |
           mkdir -p out
-          i686-w64-mingw32-gcc -O1 -Wall -shared -o out/ei_layout_probe.asi asi/layout_probe.c -static -lkernel32 -Wl,--enable-stdcall-fixup
+          i686-w64-mingw32-gcc -O1 -Wall -shared -o out/ei_layout_probe.asi asi/layout_probe.c -static -lkernel32 -luser32 -Wl,--enable-stdcall-fixup
+          i686-w64-mingw32-gcc -O1 -Wall -shared -o out/dinput.dll asi/dinput_proxy.c -static -lkernel32 -Wl,--kill-at
+          mkdir -p out/fallback && mv out/dinput.dll out/fallback/
           cat > out/README.txt <<'TXT'
-          ДИАГНОСТИЧЕСКИЙ плагин (ничего не меняет в игре). Положи ei_layout_probe.asi в папку КОПИИ игры рядом с game.exe.
-          Запусти игру, загрузи сохранение, открой инвентарь (клавиша I / экран лагеря), переключи вкладки, пролистай рюкзак,
-          выйди из игры. В папке игры появится layout_probe.log - пришли его. Удалить плагин = удалить .asi.
-          Если игра не запустилась - напиши (плагин убирается удалением файла).
+          ДИАГНОСТИЧЕСКИЙ плагин (ничего не меняет в игре).
+          ШАГ 1. Положи ei_layout_probe.asi в папку КОПИИ игры рядом с game.exe, запусти игру.
+                 Примерно через 1-2 секунды после старта должно появиться окошко "Плагин ei_layout_probe загружен" с путём к журналу.
+                 Нажми OK, загрузи сохранение, открой инвентарь, переключи вкладки, пролистай рюкзак, выйди из игры.
+                 Пришли layout_probe.log (путь к нему написан в окошке; если папка игры закрыта для записи, он во временной папке).
+          ШАГ 2 (только если окошко НЕ появилось). Положи рядом с game.exe ещё и fallback/dinput.dll: это маленький загрузчик,
+                 он подхватывает все ei_*.asi. Запусти снова. Если и так окошка нет - напиши, какая у тебя папка игры и как запускаешь игру.
+          Удалить плагин = удалить .asi (и dinput.dll, если клала).
           TXT
-          (cd out && zip -q ../layout_probe.zip *)
+          (cd out && zip -qr ../layout_probe.zip *)
           ls -la out
       - name: release
         env:
