@@ -16,6 +16,8 @@ POINTS = [(51.6, 132.7), (57.6, 135.0), (60.6, 136.2), (62.2, 141.0), (70.5, 143
 WIDTHS = [1, 2, 4, -7]      # ширина каждого луча: сравниваем вид
 LIFT = 1.1                  # высота над землёй
 FLAG = 'BEAMTEST'
+STEP = 0.7
+GLOW_EFFECTS = [('Portal', 0.3), ('PortalStar', 0.25), ('Teleport', 0.3), ('StartTrans', 0.5)]   # по звену на эффект
 
 
 def build(game, out, mode='steady'):
@@ -34,6 +36,22 @@ def build(game, out, mode='steady'):
     for i, (x, y, z) in enumerate(pts):
         create.append('CreatePointLight(%d,%g,%g,%g,12,120,160,255)' % (9300 + i, x, y, z))
         delete.append('DeletePointLight(%d)' % (9300 + i))
+    if mode == 'glow':      # луч из цепочки частиц «синего свечения»: по одному источнику каждые STEP единиц вдоль звена
+        import math
+        lines = ['GSSetVar(0,"%s",1)' % FLAG]
+        pid = 9400
+        for i in range(len(pts) - 1):
+            (x1, y1, z1), (x2, y2, z2) = pts[i], pts[i + 1]
+            name, scale = GLOW_EFFECTS[i]
+            n = max(2, int(math.hypot(x2 - x1, y2 - y1) / STEP))
+            for k in range(n + 1):
+                t = k / n
+                pid += 1
+                lines.append('CreateParticleSource(%d,%g,%g,%g,%g,"%s")' % (
+                    pid, round(x1 + (x2 - x1) * t, 2), round(y1 + (y2 - y1) * t, 2), round(z1 + (z2 - z1) * t, 2), scale, name))
+        near = 'IsLess(DistanceUnitPoint(GetUnitOfPlayer(0,0),60.6,136.2),30)'
+        return Q.add_script_chain(mob, mob, [{'start': True, 'check': ('Beam glow', ['Not(IsEqual(GSGetVar(0,"%s"),1))' % FLAG, near]),
+                                              'action': ('Beam glow create', lines)}]), pts
     near = 'IsLess(DistanceUnitPoint(GetUnitOfPlayer(0,0),60.6,136.2),30)'
     if mode == 'steady':
         check = ('Beam test steady', ['Not(IsEqual(GSGetVar(0,"%s"),1))' % FLAG, near])
