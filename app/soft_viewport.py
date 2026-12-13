@@ -463,10 +463,13 @@ class SoftMixin(Soft3D):
                 self._paint_at(self._last_pos)
             else:
                 self._dragging_rotate = True        # здесь: «тянем карту левой кнопкой»
+                self._interacting = True
         elif event.button() == Qt.RightButton and self.is_3d():
             self._dragging_orbit = True
+            self._interacting = True
         elif event.button() in (Qt.RightButton, Qt.MiddleButton):
             self._dragging_pan = True
+            self._interacting = True
         self.setFocus()
 
     def mouseMoveEvent(self, event):
@@ -498,6 +501,9 @@ class SoftMixin(Soft3D):
                 self.statusChanged.emit('x=%.1f  y=%.1f  высота=%.2f' % hit)
 
     def mouseReleaseEvent(self, event):
+        if getattr(self, '_interacting', False):
+            self._interacting = False
+            self.update()
         if event.button() == Qt.LeftButton and self._painting:
             self._painting = False
             self._after_stroke()

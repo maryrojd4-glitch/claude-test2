@@ -197,6 +197,9 @@ class Soft3D:
         tx, tz, th_ = self.target[0], self.target[2], self.target[1]
         R = self._visible_radius()
         step = self._terrain_step()
+        fast = getattr(self, '_interacting', False)      # пока тянем мышью - упрощённая картинка, чтобы не тормозило
+        if fast:
+            step = min(8, step * 2)
 
         def proj(X, H, Y):
             dX, dY, dH = X - tx, Y - tz, H - th_
@@ -246,7 +249,7 @@ class Soft3D:
             near.append((d, inst))
         near.sort(key=lambda t: t[0])
         items = []
-        budget = TRI_BUDGET
+        budget = TRI_BUDGET // 4 if fast else TRI_BUDGET
         sel_paths = []
         for _d, inst in near:
             verts, tris = self._s3_inst(inst)

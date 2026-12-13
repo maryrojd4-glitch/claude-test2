@@ -62,7 +62,13 @@ def test_render_zone1():
     assert v.is_3d()
     t0 = time.time()
     v.grabFramebuffer()
-    print('3D frame seconds: %.2f' % (time.time() - t0))
+    print('3D first frame seconds: %.2f' % (time.time() - t0))
+    for fast in (False, True):
+        v._interacting = fast
+        t0 = time.time()
+        v.grabFramebuffer()
+        print('3D frame (fast=%s) seconds: %.2f' % (fast, time.time() - t0))
+    v._interacting = False
     for yaw, pitch in ((0, 50), (35, 35), (200, 60)):
         v.view_yaw, v.view_pitch = yaw, pitch
         app.processEvents()
