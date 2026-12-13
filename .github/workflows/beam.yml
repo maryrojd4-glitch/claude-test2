@@ -1,0 +1,34 @@
+name: beam
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install Pillow numpy pytest
+      - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p game_data /tmp/rel
+          gh release download PZ-1 -p '*.zip' -D /tmp/rel
+          for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d game_data; done
+          for m in steady pulse; do
+            mkdir -p out_$m
+            python tools/add_beam_test.py game_data out_$m $m
+            cat > out_$m/README.txt <<'TXT'
+          ТЕСТ лучей (как в загадке с зеркалами) на КОПИИ игры: Maps/zone1.mob. Подойди к развалинам около (60.6; 136.2),
+          на расстояние до 30. Лучи идут между обломками колонн: 4 звена разной ширины (1, 2, 4, -7), в углах голубое свечение.
+          steady: создаются один раз и остаются; pulse: мигают (создаются/удаляются) пока герой рядом.
+          Напиши: появилось ли что-нибудь, как выглядит (молния? прямой луч?), и какое звено лучше.
+          TXT
+            (cd out_$m && zip -qr ../beams_$m.zip .)
+          done
+          gh release delete beam-test -y --cleanup-tag 2>/dev/null || true
+          gh release create beam-test beams_steady.zip beams_pulse.zip --title "Тест лучей" --notes "README внутри каждого архива"
