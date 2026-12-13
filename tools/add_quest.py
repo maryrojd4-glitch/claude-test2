@@ -53,7 +53,7 @@ def build(game, out, hut_xy=(60.6, 136.2), hut_r=6.0, exp=100):
     tx = os.path.join(out, 'Res', 'texts.res')
     Q.add_texts(tx, tx, QID, text, block)
     db = os.path.join(out, 'Res', 'database.res')
-    Q.add_quest_row(db, db, QID, exp, 1, 'Дойти до развалин')
+    Q.add_quest_row(db, db, QID, exp, 1, 'Дойти до развалин', insert_after=('q5dg' if os.environ.get('QUEST_GROUP') else None))
     return ids
 
 

@@ -1,0 +1,39 @@
+name: quest-probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install Pillow numpy
+      - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p game_data /tmp/rel
+          gh release download PZ-1 -p '*.zip' -D /tmp/rel
+          for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d game_data; done
+          python tools/probe_quest.py game_data probe_A
+          QUEST_GROUP=1 python tools/add_quest.py game_data probe_B
+          python tools/add_column_glow.py game_data probe_B
+          cat > probe_A/README.txt <<'TXT'
+          ПРОВЕРКА А. Заменить Maps/zone1.mob в копии игры, начать НОВУЮ игру.
+          1) Через пару секунд после старта в журнале должен появиться ОРИГИНАЛЬНЫЙ квест «Убить белого волка» (его выдаёт наш скрипт).
+          2) Подойти к колонне №6 (60.6; 136.2): голубой свет и эффекты над ней (тоже скрипт).
+          Сообщи: появился ли квест; светится ли колонна.
+          TXT
+          cat > probe_B/README.txt <<'TXT'
+          ПРОВЕРКА Б. Заменить файлы Maps/zone1.mob, Res/texts.res, Res/database.res в копии игры, НОВАЯ игра.
+          Наш квест «Дойти до развалин» (строка в базе теперь в группе Гипата, а не в конце) + свечение колонны.
+          TXT
+          find probe_A probe_B -name '*.bak' -delete
+          (cd probe_A && zip -qr ../probe_A.zip .)
+          (cd probe_B && zip -qr ../probe_B.zip .)
+          gh release delete quest-probe -y --cleanup-tag 2>/dev/null || true
+          gh release create quest-probe probe_A.zip probe_B.zip --title "Проверка квеста" --notes "A: оригинальный квест выдаётся скриптом. Б: наш квест, строка в группе."

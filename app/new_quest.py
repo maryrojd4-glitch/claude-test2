@@ -129,7 +129,7 @@ def map_block(qid, globe_xyz, zone_xy):
     return '#quest %s\r\n%s\r\n%s\r\n' % (qid, ' '.join('%g' % v for v in globe_xyz), '%g %g' % tuple(zone_xy))
 
 
-def add_quest_row(database_res, out_path, qid, exp, zone_number, comment, clone_from='q0g'):
+def add_quest_row(database_res, out_path, qid, exp, zone_number, comment, clone_from='q0g', insert_after=None):
     import eidb_schema
     res = ResFile(str(database_res))
     with res.open('quests.qdb') as f:
@@ -148,8 +148,16 @@ def add_quest_row(database_res, out_path, qid, exp, zone_number, comment, clone_
         recs.append(t.get(1, i, 6))
     if src is None:
         raise QuestError('в quests.qdb нет образца «%s»' % clone_from)
-    blk.rows.append(copy.deepcopy(blk.rows[src]))
-    n = len(blk.rows) - 1
+    new_row = copy.deepcopy(blk.rows[src])
+    if insert_after is None:
+        blk.rows.append(new_row)
+        n = len(blk.rows) - 1
+    else:      # в «свою» группу между строками 'dummy' (одна группа = одна зона), а не в конец таблицы
+        pos = [i for i in range(len(blk.rows)) if t.get(1, i, 0) == insert_after]
+        if not pos:
+            raise QuestError('в quests.qdb нет «%s»' % insert_after)
+        n = pos[0] + 1
+        blk.rows.insert(n, new_row)
     t.set(1, n, 0, qid)
     t.set(1, n, 1, float(exp))
     t.set(1, n, 3, int(zone_number))
