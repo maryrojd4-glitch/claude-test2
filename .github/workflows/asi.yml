@@ -1,0 +1,30 @@
+name: asi
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: mingw
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-i686
+      - name: build
+        run: |
+          mkdir -p out
+          i686-w64-mingw32-gcc -O1 -Wall -shared -o out/ei_layout_probe.asi asi/layout_probe.c -static -lkernel32 -Wl,--enable-stdcall-fixup
+          cat > out/README.txt <<'TXT'
+          ДИАГНОСТИЧЕСКИЙ плагин (ничего не меняет в игре). Положи ei_layout_probe.asi в папку КОПИИ игры рядом с game.exe.
+          Запусти игру, загрузи сохранение, открой инвентарь (клавиша I / экран лагеря), переключи вкладки, пролистай рюкзак,
+          выйди из игры. В папке игры появится layout_probe.log - пришли его. Удалить плагин = удалить .asi.
+          Если игра не запустилась - напиши (плагин убирается удалением файла).
+          TXT
+          (cd out && zip -q ../layout_probe.zip *)
+          ls -la out
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete layout-probe -y --cleanup-tag 2>/dev/null || true
+          gh release create layout-probe layout_probe.zip --title "Диагностика раскладки инвентаря" --notes "README внутри"
