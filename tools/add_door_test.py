@@ -10,6 +10,7 @@ game, out = sys.argv[1:3]
 # (шаблон, карта-источник) - у каждой своя строка levers.ldb (поля 2 и 3 разные)
 DOORS = [('stst58', 'bz13h.mob'), ('stga8', 'zone15.mob'), ('stga6', 'bz13h.mob'), ('stga5', 'zone11.mob'),
          ('stst57', 'bz11k.mob'), ('stwa7', 'zone11.mob'), ('stga2', 'zone20.mob'), ('stst27', 'z9q1.mob')]
+ZREL = {'stst57': -0.5, 'stwa7': -0.45, 'stga8': 0.0}
 X0, Y, STEP = 52.0, 126.0, 4.0
 os.makedirs(os.path.join(out, 'Maps'), exist_ok=True)
 mob = os.path.join(out, 'Maps', 'zone1.mob')
@@ -25,7 +26,7 @@ rows = {t.get(1, i, 0): i for i in range(len(blk.rows))}
 lines = []
 for k, (tpl, src) in enumerate(DOORS):
     x = X0 + k * STEP
-    z = terrain_edit.get_height(mpr, int(round(x)), int(round(Y)))
+    z = ZREL.get(tpl, 0.0)    # z в .mob = высота ОТНОСИТЕЛЬНО земли (у оригинальных дверей от -1.2 до 0.2), не абсолютная
     i = rows[tpl]
     try:
         lid = N.place_lever_in_mob(mob, tpl, None, os.path.join(game, 'Maps', src), tpl, x, Y, z, 0.0,
