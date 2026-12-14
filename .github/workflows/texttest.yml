@@ -1,0 +1,26 @@
+name: text-script-probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install Pillow numpy pytest
+      - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p game_data /tmp/rel
+          gh release download PZ-1 -p '*.zip' -D /tmp/rel
+          for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d game_data; done
+          GAME_DIR=game_data python -m pytest tests/test_mob_script_text.py -q
+          python tools/probe_text.py game_data out
+          (cd out && zip -qr ../text_probe.zip .)
+          gh release delete text-probe -y --cleanup-tag 2>/dev/null || true
+          gh release create text-probe text_probe.zip --title "Этап C: скрипты в текстовом чанке" --notes "Maps/zone1.mob с Q99Diag и Q99Quest в текстовом скриптовом чанке. НОВАЯ игра, копия."
