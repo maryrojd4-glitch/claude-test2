@@ -1,6 +1,8 @@
 """Dialog "Создать объект": choose what to create and its parameters.
 Returns (kind, opts) via .result_spec() after exec() == Accepted."""
-from PySide6.QtWidgets import (QDialog, QVBoxLayout, QFormLayout, QComboBox, QLineEdit,
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QComboBox, QLineEdit,
                                QListWidget, QDialogButtonBox, QLabel)
 
 import mob_catalog
@@ -14,8 +16,9 @@ PARTICLE_TYPES = [(8193, '8193 — самый частый тип в играх 
 
 
 class CreateDialog(QDialog):
-    def __init__(self, parent=None, sound_files=()):
+    def __init__(self, parent=None, sound_files=(), preview_fn=None):
         super().__init__(parent)
+        self._preview_fn = preview_fn
         self.setWindowTitle('Создать объект')
         self._sounds = sorted(sound_files)
         lay = QVBoxLayout(self)
@@ -35,7 +38,15 @@ class CreateDialog(QDialog):
         form.addRow('Тип частиц:', self.ptype)
         lay.addLayout(form)
         self.list = QListWidget()
-        lay.addWidget(self.list)
+        mid = QHBoxLayout()
+        mid.addWidget(self.list, 1)
+        self.preview = QLabel('Выбери строку —\nздесь появится картинка модели')
+        self.preview.setAlignment(Qt.AlignCenter)
+        self.preview.setFixedSize(260, 260)
+        self.preview.setStyleSheet('background:#28303a;color:#aab;border:1px solid #556;')
+        mid.addWidget(self.preview)
+        lay.addLayout(mid)
+        self.list.currentItemChanged.connect(self._show_preview)
         self.hint = QLabel()
         self.hint.setWordWrap(True)
         lay.addWidget(self.hint)
@@ -46,7 +57,21 @@ class CreateDialog(QDialog):
         self.kind.currentIndexChanged.connect(self._refill)
         self.filter.textChanged.connect(self._refill)
         self._refill()
-        self.resize(520, 560)
+        self.resize(820, 600)
+
+    def _show_preview(self, *_):
+        sel = self.list.currentItem()
+        kind = self.kind.currentData()
+        if sel is None or self._preview_fn is None or kind not in ('object', 'unit', 'lever', 'torch'):
+            self.preview.setPixmap(QPixmap())
+            self.preview.setText('Для этого типа картинки нет' if sel is not None else 'Выбери строку —\nздесь появится картинка модели')
+            return
+        img = self._preview_fn(kind, sel.text())
+        if img is None or img.isNull():
+            self.preview.setPixmap(QPixmap())
+            self.preview.setText('Модель не нашлась')
+        else:
+            self.preview.setPixmap(QPixmap.fromImage(img))
 
     def _names(self, kind):
         if kind == 'unit':

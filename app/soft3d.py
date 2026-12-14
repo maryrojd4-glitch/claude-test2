@@ -303,7 +303,7 @@ class Soft3D:
                 sel_paths.append(path)
         items.sort(key=lambda t: t[0])
         p.setRenderHint(QPainter.RenderHint.Antialiasing, len(items) < 6000)
-        textured = len(items) <= 4000          # маленькая сцена (предмет, одна модель): рисуем с настоящей текстурой
+        textured = len(items) <= (20000 if ter is None else 4000)          # маленькая сцена (предмет, одна модель): рисуем с настоящей текстурой
         for _d, a, b, c, rgb, inst, i, j, k, sh in items:
             if textured and self._draw_textured(p, inst, a, b, c, i, j, k, sh):
                 continue

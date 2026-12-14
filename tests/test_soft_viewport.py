@@ -93,6 +93,20 @@ def test_render_zone1():
     assert len({im.pixel(x, y) for x in range(0, im.width(), 7) for y in range(0, im.height(), 7)}) > 40
     v.set_ai_overlay(None)
     v.set_zone_exits([])
+    # --- картинки для списка «Создать объект»
+    import mob_catalog
+    names = [n for n, i in mob_catalog.OBJECTS.items() if i.get('kind') == 'object' and i.get('uses', 0) > 500][:2]
+    units = sorted(mob_catalog.UNITS)[:1]
+    got = 0
+    for kind, nm in [('object', n) for n in names] + [('unit', u) for u in units] + [('lever', sorted(n for n, i in mob_catalog.OBJECTS.items() if i.get('kind') == 'lever')[0])]:
+        pv = v.render_preview(kind, nm)
+        if pv is not None:
+            got += 1
+            cols = {pv.pixel(x, y) for x in range(0, pv.width(), 6) for y in range(0, pv.height(), 6)}
+            assert len(cols) > 5, (kind, nm)
+            if os.environ.get('DUMP_IMG'):
+                _dump(pv, 'prev_%s_%s' % (kind, nm))
+    assert got >= 2, 'превью моделей не строятся'
     assert v._terrain_hit(QPoint(450, 350)) is not None
     assert v._pick_instance(QPoint(450, 350)) is None or hasattr(v._pick_instance(QPoint(450, 350)), 'x')
     v._pan3(30, -20)

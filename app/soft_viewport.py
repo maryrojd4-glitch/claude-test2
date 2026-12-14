@@ -359,6 +359,63 @@ class SoftMixin(Soft3D):
             for q in sp:
                 p.drawEllipse(q, 3.5, 3.5)
 
+    # ---- картинка модели для списка «Создать объект» ------------------------------
+    def render_preview(self, kind, name, size=260):
+        """QImage с моделью шаблона/существа (объёмный вид, с текстурой) или None, если модель не найти."""
+        import types
+        import mob_catalog
+        from PySide6.QtGui import QImage as _QI
+        cache = self.__dict__.setdefault('_prev_cache', {})
+        key = (kind, name, size)
+        if key in cache:
+            return cache[key]
+        info = (mob_catalog.UNITS if kind == 'unit' else mob_catalog.OBJECTS).get(name)
+        img = None
+        if info is not None and getattr(self, '_figures_res_path', None):
+            try:
+                from resfile import ResFile
+                import viewport as V
+                obj = types.SimpleNamespace(template=info.get('template') if kind == 'unit' else name, body_parts=[],
+                                            primary_texture=info.get('prim'), secondary_texture=info.get('sec'))
+                res = ResFile(str(self._figures_res_path))
+                try:
+                    parts = self._resolve_mesh_parts(obj, res)
+                finally:
+                    res.close()
+                if parts:
+                    view = self.__dict__.get('_prev_view')
+                    if view is None:
+                        view = type(self)()
+                        self._prev_view = view
+                    view.resize(size, size)
+                    view.obj_textures = self.obj_textures
+                    view.terrain = None
+                    view.figures = []
+                    lo = [1e9, 1e9, 1e9]
+                    hi = [-1e9, -1e9, -1e9]
+                    for positions, normals, uvs, tris, tnum, part_name, bake in parts:
+                        ti = 0 if (tnum - 1) > 1 or (tnum - 1) < 0 else tnum - 1
+                        tex = obj.secondary_texture if ti == 1 else obj.primary_texture
+                        tex = tex or obj.primary_texture or obj.secondary_texture
+                        inst = V.FigureInstance(positions, normals, tris, 0.0, 0.0, 0.0, uvs=uvs, texture_name=tex,
+                                                texture_library=self.obj_textures, bake_offset=bake, part_name=part_name)
+                        view.figures.append(inst)
+                        (cx, cy, cz), rad = inst.world_bounds()
+                        for k, c in enumerate((cx, cy, cz)):
+                            lo[k] = min(lo[k], c - rad)
+                            hi[k] = max(hi[k], c + rad)
+                    view.target = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2]
+                    span = max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 0.3)
+                    view.distance = span * 1.15
+                    view._s3_init()
+                    view.view_pitch, view.view_yaw = 28.0, 215.0
+                    view._interacting = False
+                    img = view.grab().toImage()
+            except Exception:
+                img = None
+        cache[key] = img
+        return img
+
     # ---- AI-граф и зоны -------------------------------------------------
 
     def set_ai_overlay(self, rgba, alpha=0.45):

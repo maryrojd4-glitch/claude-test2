@@ -717,7 +717,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage('Сначала открой .mob зоны', 5000)
             return
         from create_dialog import CreateDialog
-        dlg = CreateDialog(self, self._sound_names())
+        dlg = CreateDialog(self, self._sound_names(), preview_fn=self.viewport.render_preview)
         if dlg.exec() != CreateDialog.Accepted:
             return
         try:
