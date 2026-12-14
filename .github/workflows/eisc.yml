@@ -34,15 +34,16 @@ jobs:
           cp tools/third_party/mobexplorer/eisc_con.exe w/
       - name: Try forms
         shell: bash
-        working-directory: w
+        continue-on-error: true
         run: |
+          cp w/eisc_con.exe game_data/
+          cp w/*.txt game_data/
+          cd game_data
           for f in orig new bad; do
-            for form in "A:./eisc_con.exe $f.txt" "B:./eisc_con.exe -f $f.txt" "C:./eisc_con.exe /f $f.txt"; do
-              echo "=== $f  ${form%%:*}  ${form#*:}"
-              timeout 40 ${form#*:} 2>&1 | head -15
-              echo "exit: ${PIPESTATUS[0]}"
-            done
+            echo "=== $f in game dir"
+            timeout -k 5 40 ./eisc_con.exe $f.txt < /dev/null > out_$f.log 2>&1 || echo "exit: $?"
+            head -c 1500 out_$f.log
+            echo
           done
-          echo "=== no args"; timeout 20 ./eisc_con.exe 2>&1 | head -15; echo "exit: ${PIPESTATUS[0]}"
-          echo "=== stdin"; timeout 20 ./eisc_con.exe < bad.txt 2>&1 | head -15; echo "exit: ${PIPESTATUS[0]}"
-          ls -la
+          echo "=== no args"; timeout -k 5 20 ./eisc_con.exe < /dev/null > out_na.log 2>&1 || echo "exit: $?"; head -c 1500 out_na.log
+          ls -la | head -40
