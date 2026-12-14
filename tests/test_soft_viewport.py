@@ -78,6 +78,21 @@ def test_render_zone1():
             _dump(im, 'soft3d_%d_%d' % (yaw, pitch))
         cols = {im.pixel(x, y) for x in range(0, im.width(), 7) for y in range(0, im.height(), 7)}
         assert len(cols) > 40, (yaw, pitch, len(cols))
+    # слои поверх объёмного вида: выходы зон, слой графа ИИ
+    import numpy as np
+    v.set_zone_exits([('1', 'deploy', 66.0, 130.0, 74.0, 136.0), ('2', 'exit', 69.0, 138.0, 74.0, 142.0)])
+    ai = np.zeros((80, 80, 4), dtype=np.float32)
+    ai[..., 0] = 1.0
+    ai[..., 3] = 0.5
+    v.set_ai_overlay(ai, 0.5)
+    v.view_yaw, v.view_pitch = 20, 45
+    app.processEvents()
+    im = v.grabFramebuffer()
+    if os.environ.get('DUMP_IMG'):
+        _dump(im, 'soft3d_layers')
+    assert len({im.pixel(x, y) for x in range(0, im.width(), 7) for y in range(0, im.height(), 7)}) > 40
+    v.set_ai_overlay(None)
+    v.set_zone_exits([])
     assert v._terrain_hit(QPoint(450, 350)) is not None
     assert v._pick_instance(QPoint(450, 350)) is None or hasattr(v._pick_instance(QPoint(450, 350)), 'x')
     v._pan3(30, -20)

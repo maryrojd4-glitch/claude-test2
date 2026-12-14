@@ -125,6 +125,20 @@ class Soft3D:
         self._terr3[ck] = cells
         return cells
 
+    def _ai_blend(self, rgb, corners, img):
+        """Цвет клетки ландшафта с наложенным слоем графа ИИ (картинка ИИ: 4 единицы на пиксель, строка 0 - север)."""
+        hh, ww = self._ai_extent
+        cx = (corners[0][0] + corners[2][0]) / 2.0
+        cy = (corners[0][2] + corners[2][2]) / 2.0
+        ix, iy = int(cx / 4.0), hh - 1 - int(cy / 4.0)
+        if not (0 <= ix < ww and 0 <= iy < hh):
+            return rgb
+        q = img.pixelColor(ix, iy)
+        a = q.alpha() / 255.0
+        if a <= 0:
+            return rgb
+        return (int(rgb[0] * (1 - a) + q.red() * a), int(rgb[1] * (1 - a) + q.green() * a), int(rgb[2] * (1 - a) + q.blue() * a))
+
     def _visible_radius(self):
         aspect = self.width() / float(max(self.height(), 1))
         sth = max(math.sin(math.radians(self.view_pitch)), 0.25)
@@ -155,16 +169,28 @@ class Soft3D:
 
     def _s3_inst(self, inst):
         """Мировые вершины и треугольники с готовым цветом (кэш, пересчитывается при сдвиге/повороте)."""
-        key = (inst.x, inst.y, inst.z, inst.yaw_deg, len(inst.positions), inst.selected)
+        key = (inst.x, inst.y, inst.z, inst.yaw_deg, len(inst.positions), inst.selected, repr(getattr(inst, 'pose', None)))
         c = getattr(inst, '_s3', None)
         if c is not None and c[0] == key:
             return c[1], c[2]
         ang = math.radians(inst.yaw_deg)
         ca, sa = math.cos(ang), math.sin(ang)
         verts = []
-        for q in inst.positions:
-            vx, vy, vz = q[0], q[2], q[1]       # модель Z-вверх -> (X, H, Y)
-            verts.append((inst.x + vx * ca + vz * sa, inst.y + vy, inst.z + (-vx * sa + vz * ca)))
+        pose = getattr(inst, 'pose', None)
+        if pose is not None:            # анимация: геометрия без запечённого смещения кости, через матрицу позы
+            import anm_parser
+            m = anm_parser.pose_to_view_matrix(*pose)
+            ox, oy, oz = inst.bake_offset
+            for q in inst.positions:
+                lx, ly, lz = q[0] - ox, q[2] - oz, q[1] - oy
+                vx = m[0] * lx + m[4] * ly + m[8] * lz + m[12]
+                vy = m[1] * lx + m[5] * ly + m[9] * lz + m[13]
+                vz = m[2] * lx + m[6] * ly + m[10] * lz + m[14]
+                verts.append((inst.x + vx * ca + vz * sa, inst.y + vy, inst.z + (-vx * sa + vz * ca)))
+        else:
+            for q in inst.positions:
+                vx, vy, vz = q[0], q[2], q[1]       # модель Z-вверх -> (X, H, Y)
+                verts.append((inst.x + vx * ca + vz * sa, inst.y + vy, inst.z + (-vx * sa + vz * ca)))
         base = self._tex_color(inst)
         if inst.selected:
             base = ((base[0] + 255) // 2, (base[1] + 240) // 2, (base[2] + 40) // 2)
@@ -209,6 +235,7 @@ class Soft3D:
 
         # --- ландшафт
         cells = []
+        ai = self._ai_image if getattr(self, '_ai_image', None) is not None else None
         sx0 = max(0, int((tx - R) // SECTOR))
         sx1 = min(mpr.n_x_sector - 1, int((tx + R) // SECTOR)) if mpr else -1
         sy0 = max(0, int((tz - R) // SECTOR))
@@ -218,6 +245,8 @@ class Soft3D:
                 if math.hypot((sx + 0.5) * SECTOR - tx, (sy + 0.5) * SECTOR - tz) > R + SECTOR * 0.75:
                     continue
                 for corners, rgb in self._terr_cells((sx, sy), step):
+                    if ai is not None:
+                        rgb = self._ai_blend(rgb, corners, ai)
                     pts = [proj(*c) for c in corners]
                     xs = [q[0] for q in pts]
                     ys = [q[1] for q in pts]
@@ -288,7 +317,55 @@ class Soft3D:
         for path in sel_paths:
             p.drawPath(path)
 
-        # --- маркеры (свет, звук, частицы, ловушки), метки патруля не рисуем
+        # --- зоны выхода/появления и маршруты патруля выбранного юнита
+        if ter is not None:
+            for label, kind, x1, y1, x2, y2 in (getattr(self, 'zone_exits', None) or []):
+                col = QColor(50, 230, 50) if kind == 'deploy' else QColor(255, 140, 25)
+                xa, xb, ya, yb = min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2)
+                ring = []
+                for t in range(0, 17):          # контур по границе, с высотой рельефа
+                    f = t / 16.0
+                    ring += [(xa + (xb - xa) * f, ya), ]
+                for t in range(1, 17):
+                    ring += [(xb, ya + (yb - ya) * t / 16.0)]
+                for t in range(1, 17):
+                    ring += [(xb - (xb - xa) * t / 16.0, yb)]
+                for t in range(1, 16):
+                    ring += [(xa, yb - (yb - ya) * t / 16.0)]
+                poly = []
+                for X, Y in ring:
+                    q = proj(X, ter.height_at_world(X, Y) + 0.15, Y)
+                    poly.append(QPointF(q[0], q[1]))
+                fill = QColor(col)
+                fill.setAlpha(60)
+                p.setBrush(QBrush(fill))
+                p.setPen(QPen(col, 2))
+                p.drawPolygon(QPolygonF(poly))
+                p.setPen(col)
+                cxm, cym = (xa + xb) / 2.0, (ya + yb) / 2.0
+                q = proj(cxm, ter.height_at_world(cxm, cym) + 0.4, cym)
+                p.drawText(QPointF(q[0] - 10, q[1]), str(label))
+            o = getattr(self, 'selected_obj', None)
+            if o is not None and o.kind == 'unit' and o.field is not None:
+                import unit_behavior
+                for i, slot in enumerate(unit_behavior.slots(o.field)):
+                    pts = unit_behavior.read_slot(slot)['points']
+                    if not pts:
+                        continue
+                    c = self.PATROL_COLORS[i % 5]
+                    col = QColor(int(c[0] * 255), int(c[1] * 255), int(c[2] * 255))
+                    sp = []
+                    for x, y, _z in pts:
+                        q = proj(x, ter.height_at_world(x, y) + 0.3, y)
+                        sp.append(QPointF(q[0], q[1]))
+                    p.setBrush(Qt.NoBrush)
+                    p.setPen(QPen(col, 2))
+                    p.drawPolyline(QPolygonF(sp))
+                    p.setBrush(QBrush(col))
+                    for q in sp:
+                        p.drawEllipse(q, 3.5, 3.5)
+
+        # --- маркеры (свет, звук, частицы, ловушки)
         for m in marks:
             sx_, sy_, _dd = proj(m.x, m.y, m.z)
             if sx_ < -40 or sy_ < -40 or sx_ > w + 40 or sy_ > h + 40:
