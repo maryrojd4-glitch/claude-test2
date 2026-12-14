@@ -21,8 +21,11 @@ jobs:
           for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d game_data; done
           for T in cspecial14 cspecial28; do
             python tools/anim_swap_test.py game_data out_$T $T
+            mv out_$T/README.txt out_$T/README_anim.txt
+            python tools/add_door_test.py game_data out_$T
+            cat out_$T/README_anim.txt >> out_$T/README.txt && rm out_$T/README_anim.txt
             find out_$T -name '*.bak' -delete
             (cd out_$T && zip -qr ../anim_$T.zip .)
           done
           gh release delete anim-swap -y --cleanup-tag 2>/dev/null || true
-          gh release create anim-swap anim_cspecial14.zip anim_cspecial28.zip --title "Проба анимации двери" --notes "README внутри каждого архива"
+          gh release create anim-swap anim_cspecial14.zip anim_cspecial28.zip --title "Проба анимации двери" --notes "Всё в одном: 8 тестовых дверей + подмена анимации. Распаковать в КОПИЮ игры с заменой, начать НОВУЮ игру. README внутри."
