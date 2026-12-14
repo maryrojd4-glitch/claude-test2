@@ -393,6 +393,8 @@ class Soft3D:
             p.setPen(QPen(QColor(255, 230, 30), 2))
             p.drawPolygon(QPolygonF(pts))
 
+        if getattr(self, '_no_hint', False):
+            return
         p.setPen(QColor(255, 255, 255, 220))
         p.drawText(8, h - 8, 'Объёмный вид · правая кнопка — вращать/наклонять, левая и средняя — двигать, колесо — масштаб, '
                              'кнопка «Вид сверху» — вернуться к карте')

@@ -410,6 +410,7 @@ class SoftMixin(Soft3D):
                     view._s3_init()
                     view.view_pitch, view.view_yaw = 28.0, 215.0
                     view._interacting = False
+                    view._no_hint = True
                     img = view.grab().toImage()
             except Exception:
                 img = None
