@@ -45,6 +45,14 @@ jobs:
             else { $p = Start-Process -FilePath .\eisc_con.exe -ArgumentList $a -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt -WindowStyle Hidden }
             Start-Sleep -Seconds 15
             $p.Refresh()
+            Add-Type -TypeDefinition @'
+            using System; using System.Text; using System.Runtime.InteropServices;
+            public class W { public delegate bool CB(IntPtr h, IntPtr l);
+              [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr p, CB cb, IntPtr l);
+              [DllImport("user32.dll", CharSet=CharSet.Auto)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+              public static string Texts(IntPtr h){ var sb=new StringBuilder(); EnumChildWindows(h,(c,l)=>{var t=new StringBuilder(2000);GetWindowText(c,t,2000);sb.AppendLine("["+t+"]");return true;},IntPtr.Zero); return sb.ToString(); } }
+'@ -ErrorAction SilentlyContinue
+            Write-Host ("DIALOG TEXTS: " + [W]::Texts($p.MainWindowHandle))
             Write-Host "HasExited=$($p.HasExited) Responding=$($p.Responding) CPU=$($p.CPU) Threads=$($p.Threads.Count) Title=[$($p.MainWindowTitle)]"
             if (-not $p.HasExited) {
               $p.Modules | ForEach-Object { $_.ModuleName } | Sort-Object | Out-String -Width 200 | Write-Host
