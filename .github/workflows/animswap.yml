@@ -1,0 +1,28 @@
+name: anim-swap-test
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install Pillow numpy
+      - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p game_data /tmp/rel
+          gh release download PZ-1 -p '*.zip' -D /tmp/rel
+          for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d game_data; done
+          for T in cspecial14 cspecial28; do
+            python tools/anim_swap_test.py game_data out_$T $T
+            find out_$T -name '*.bak' -delete
+            (cd out_$T && zip -qr ../anim_$T.zip .)
+          done
+          gh release delete anim-swap -y --cleanup-tag 2>/dev/null || true
+          gh release create anim-swap anim_cspecial14.zip anim_cspecial28.zip --title "Проба анимации двери" --notes "README внутри каждого архива"
