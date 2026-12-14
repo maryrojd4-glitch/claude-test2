@@ -330,6 +330,14 @@ class MainWindow(QMainWindow):
         self._ai_dialog = AiGraphDialog(self.viewport, self)
         self._ai_dialog.show()
 
+    def _fail(self, title, what):
+        """Видимое окно с причиной (и в журнал), а не строка внизу, которую легко не заметить."""
+        import traceback
+        tb = traceback.format_exc()
+        has = tb.strip() != 'NoneType: None'
+        crashguard.trace('%s: %s\n%s' % (title, what, tb if has else ''))
+        QMessageBox.warning(self, title, what + ('\n\n' + tb[-1500:] if has else ''))
+
     def _open_menu_zone(self):
         """Зона главного меню: Maps/zonemainmenunew.mpr + .mob (имена зашиты в game.exe)."""
         game = None
@@ -342,7 +350,7 @@ class MainWindow(QMainWindow):
             game = Path(d)
         p = game / 'Maps' / 'zonemainmenunew.mpr'
         if not p.is_file():
-            self.statusBar().showMessage('В %s нет Maps/zonemainmenunew.mpr' % game, 8000)
+            self._fail('Зона главного меню', 'В папке\n%s\nнет Maps/zonemainmenunew.mpr.\nВыбери папку, внутри которой лежит папка Maps (не саму Maps).' % game)
             return
         self._load_zone(str(p))
         cam = game / 'Camera' / 'mainmenu.cam'
@@ -370,8 +378,8 @@ class MainWindow(QMainWindow):
                 self.viewport.load_mpr(path, source_path=src)
             if src != path:
                 self.statusBar().showMessage('Рельеф восстановлен из автосохранения. Сохрани рельеф кнопкой.', 10000)
-        except Exception as ex:
-            self.statusBar().showMessage('Ошибка загрузки: %s' % ex, 8000)
+        except Exception:
+            self._fail('Ошибка загрузки зоны', path)
             return
 
         # Same zone usually has a matching .mob next to it (same base
@@ -580,8 +588,8 @@ class MainWindow(QMainWindow):
         game = Path(self.viewport.mob_doc.path).parent.parent
         try:
             self._items_dialog = ItemsDialog(game, self)
-        except Exception as ex:
-            self.statusBar().showMessage('Предметы: %s' % ex, 8000)
+        except Exception:
+            self._fail('Предметы', str(game))
             return
         self._items_dialog.show()
 
