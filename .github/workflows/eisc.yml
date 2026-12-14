@@ -1,0 +1,48 @@
+name: eisc-probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p game_data /tmp/rel w
+          gh release download PZ-1 -p '*.zip' -D /tmp/rel
+          for z in /tmp/rel/*.zip; do python -m zipfile -e "$z" game_data; done
+          gh release download text-probe -p '*.zip' -D /tmp/rel
+          python -m zipfile -e /tmp/rel/text_probe.zip /tmp/tp
+          python - <<'PY'
+          import sys
+          sys.path.insert(0,'tools')
+          import mob_script_text as T
+          o,_=T.read_text(open('game_data/Maps/zone1.mob','rb').read())
+          n,_=T.read_text(open('/tmp/tp/Maps/zone1.mob','rb').read())
+          open('w/orig.txt','w',encoding='cp1251',newline='').write(o)
+          open('w/new.txt','w',encoding='cp1251',newline='').write(n)
+          open('w/bad.txt','w',encoding='cp1251',newline='').write(n.replace('ConsoleString(','ConsoleStrng('))
+          PY
+          cp tools/third_party/mobexplorer/eisc_con.exe w/
+      - name: Try forms
+        shell: bash
+        working-directory: w
+        run: |
+          for f in orig new bad; do
+            for form in "A:./eisc_con.exe $f.txt" "B:./eisc_con.exe -f $f.txt" "C:./eisc_con.exe /f $f.txt"; do
+              echo "=== $f  ${form%%:*}  ${form#*:}"
+              timeout 40 ${form#*:} 2>&1 | head -15
+              echo "exit: ${PIPESTATUS[0]}"
+            done
+          done
+          echo "=== no args"; timeout 20 ./eisc_con.exe 2>&1 | head -15; echo "exit: ${PIPESTATUS[0]}"
+          echo "=== stdin"; timeout 20 ./eisc_con.exe < bad.txt 2>&1 | head -15; echo "exit: ${PIPESTATUS[0]}"
+          ls -la
