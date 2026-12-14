@@ -32,18 +32,24 @@ jobs:
           open('w/bad.txt','w',encoding='cp1251',newline='').write(n.replace('ConsoleString(','ConsoleStrng('))
           PY
           cp tools/third_party/mobexplorer/eisc_con.exe w/
-      - name: Try forms
-        shell: bash
+      - name: Inspect hang
+        shell: pwsh
         continue-on-error: true
         run: |
-          cp w/eisc_con.exe game_data/
-          cp w/*.txt game_data/
-          cd game_data
-          for f in orig new bad; do
-            echo "=== $f in game dir"
-            timeout -k 5 40 ./eisc_con.exe $f.txt < /dev/null > out_$f.log 2>&1 || echo "exit: $?"
-            head -c 1500 out_$f.log
-            echo
-          done
-          echo "=== no args"; timeout -k 5 20 ./eisc_con.exe < /dev/null > out_na.log 2>&1 || echo "exit: $?"; head -c 1500 out_na.log
-          ls -la | head -40
+          Copy-Item w/eisc_con.exe game_data/
+          Copy-Item w/new.txt game_data/script.txt
+          Set-Location game_data
+          foreach ($a in @('', 'script.txt')) {
+            Write-Host "=== args: [$a]"
+            if ($a -eq '') { $p = Start-Process -FilePath .\eisc_con.exe -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt -WindowStyle Hidden }
+            else { $p = Start-Process -FilePath .\eisc_con.exe -ArgumentList $a -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt -WindowStyle Hidden }
+            Start-Sleep -Seconds 15
+            $p.Refresh()
+            Write-Host "HasExited=$($p.HasExited) Responding=$($p.Responding) CPU=$($p.CPU) Threads=$($p.Threads.Count) Title=[$($p.MainWindowTitle)]"
+            if (-not $p.HasExited) {
+              $p.Modules | ForEach-Object { $_.ModuleName } | Sort-Object | Out-String -Width 200 | Write-Host
+              Stop-Process -Id $p.Id -Force
+            } else { Write-Host "exit=$($p.ExitCode)" }
+            Write-Host "--- stdout"; Get-Content o.txt -ErrorAction SilentlyContinue | Select-Object -First 20
+            Write-Host "--- stderr"; Get-Content e.txt -ErrorAction SilentlyContinue | Select-Object -First 20
+          }
