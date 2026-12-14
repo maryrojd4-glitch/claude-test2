@@ -16,17 +16,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p game_data /tmp/rel w
-          gh release download PZ-1 -p '*.zip' -D /tmp/rel
-          for z in /tmp/rel/*.zip; do python -m zipfile -e "$z" game_data; done
-          gh release download text-probe -p '*.zip' -D /tmp/rel
-          python -m zipfile -e /tmp/rel/text_probe.zip /tmp/tp
+          mkdir -p game_data rel w
+          gh release download PZ-1 -p '*.zip' -D rel
+          for z in rel/*.zip; do python -m zipfile -e "$z" game_data; done
+          gh release download text-probe -p '*.zip' -D rel
+          python -m zipfile -e rel/text_probe.zip tp
           python - <<'PY'
           import sys
           sys.path.insert(0,'tools')
           import mob_script_text as T
           o,_=T.read_text(open('game_data/Maps/zone1.mob','rb').read())
-          n,_=T.read_text(open('/tmp/tp/Maps/zone1.mob','rb').read())
+          n,_=T.read_text(open('tp/Maps/zone1.mob','rb').read())
           open('w/orig.txt','w',encoding='cp1251',newline='').write(o)
           open('w/new.txt','w',encoding='cp1251',newline='').write(n)
           open('w/bad.txt','w',encoding='cp1251',newline='').write(n.replace('ConsoleString(','ConsoleStrng('))
