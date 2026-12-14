@@ -581,11 +581,17 @@ class MainWindow(QMainWindow):
         self._catalog_dialog.show()
 
     def _open_items(self):
-        if self.viewport.mob_doc is None:
-            self.statusBar().showMessage('Сначала откройте любой .mob из папки игры (Maps)', 5000)
-            return
         from items_dialog import ItemsDialog
-        game = Path(self.viewport.mob_doc.path).parent.parent
+        if self.viewport.mob_doc is not None:
+            game = Path(self.viewport.mob_doc.path).parent.parent
+        else:
+            d = QFileDialog.getExistingDirectory(self, 'Папка игры (внутри — Res и Maps)')
+            if not d:
+                return
+            game = Path(d)
+            if not (game / 'Res' / 'database.res').is_file():
+                self._fail('Предметы', 'В папке\n%s\nнет Res/database.res.\nВыбери папку, внутри которой лежит Res.' % game)
+                return
         try:
             self._items_dialog = ItemsDialog(game, self)
         except Exception:
