@@ -157,6 +157,9 @@ class SoftMixin(Soft3D):
     def _soft_paint(self, p):
         w, h = self.width(), self.height()
         p.fillRect(0, 0, w, h, QColor(40, 48, 58))
+        if self.terrain is None and self.figures and self.is_3d():
+            self._paint3d(p)         # просмотр одной модели (предметы): без карты
+            return
         if self.terrain is None:
             p.setPen(QColor(200, 200, 200))
             p.drawText(QRectF(0, 0, w, h), Qt.AlignCenter, 'Откройте карту (.mpr)')
@@ -520,7 +523,7 @@ class SoftMixin(Soft3D):
     def wheelEvent(self, event):
         if self.is_3d():
             factor = 0.85 if event.angleDelta().y() > 0 else 1.0 / 0.85
-            self.distance = max(6.0, min(3000.0, self.distance * factor))
+            self.distance = max(6.0 if self.terrain is not None else 0.2, min(3000.0, self.distance * factor))
             self.update()
             return
         pos = event.position()

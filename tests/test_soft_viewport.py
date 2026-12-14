@@ -100,3 +100,25 @@ def test_soft_viewport_does_not_import_numpy():
     import re
     src = open(os.path.join(os.path.dirname(__file__), '..', 'app', 'soft_viewport.py'), encoding='utf-8').read()
     assert not re.search(r'^\s*(import numpy|from numpy)', src, re.M)
+
+
+def test_model_viewer_without_terrain(tmp_path):
+    """Окно «Предметы»: Viewport без карты должен показывать модель (раньше писал «Откройте карту»/пусто)."""
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    import viewport as V
+    v = V.Viewport()
+    v.resize(420, 360)
+    pos = [(-0.5, -0.5, 0.0), (0.5, -0.5, 0.0), (0.5, 0.5, 0.0), (-0.5, 0.5, 0.0), (0.0, 0.0, 1.5)]
+    nrm = [(0, 0, 1)] * 5
+    tris = [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)]
+    inst = V.FigureInstance(pos, nrm, tris, 0.0, 0.0, 0.0)
+    v.figures.append(inst)
+    (cx, cy, cz), rad = inst.world_bounds()
+    v.target = [cx, cy, cz]
+    v.distance = max(rad * 3.0, 1.0)
+    v.show()
+    app.processEvents()
+    im = v.grabFramebuffer()
+    cols = {im.pixel(x, y) for x in range(0, im.width(), 5) for y in range(0, im.height(), 5)}
+    assert len(cols) > 3, 'модель не нарисована'

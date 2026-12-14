@@ -10,7 +10,7 @@
 import math
 
 from PySide6.QtCore import Qt, QPointF
-from PySide6.QtGui import QColor, QBrush, QPen, QPolygonF, QPainterPath, QPainter
+from PySide6.QtGui import QColor, QBrush, QPen, QPolygonF, QPainterPath, QPainter, QImage, QTransform
 
 import mpr_parser
 
@@ -180,7 +180,7 @@ class Soft3D:
             ln = math.sqrt(nx * nx + nh * nh + ny * ny)
             sh = 0.42 + 0.58 * abs(nx * lx + nh * lh + ny * ly) / ln if ln > 1e-12 else 0.7
             rgb = (min(255, int(base[0] * sh)), min(255, int(base[1] * sh)), min(255, int(base[2] * sh)))
-            tris.append((i, j, k, (rgb[0] >> 2 << 2, rgb[1] >> 2 << 2, rgb[2] >> 2 << 2)))
+            tris.append((i, j, k, (rgb[0] >> 2 << 2, rgb[1] >> 2 << 2, rgb[2] >> 2 << 2), sh))
         inst._s3 = (key, verts, tris)
         return verts, tris
 
@@ -188,7 +188,8 @@ class Soft3D:
 
     def _paint3d(self, p):
         w, h = self.width(), self.height()
-        mpr = self.terrain.mpr
+        ter = self.terrain
+        mpr = ter.mpr if ter is not None else None
         self._sync_target_height()
         cam = self._cam()
         cps, sps, sth, cth = cam
@@ -209,9 +210,9 @@ class Soft3D:
         # --- ландшафт
         cells = []
         sx0 = max(0, int((tx - R) // SECTOR))
-        sx1 = min(mpr.n_x_sector - 1, int((tx + R) // SECTOR))
+        sx1 = min(mpr.n_x_sector - 1, int((tx + R) // SECTOR)) if mpr else -1
         sy0 = max(0, int((tz - R) // SECTOR))
-        sy1 = min(mpr.n_y_sector - 1, int((tz + R) // SECTOR))
+        sy1 = min(mpr.n_y_sector - 1, int((tz + R) // SECTOR)) if mpr else -1
         for sy in range(sy0, sy1 + 1):
             for sx in range(sx0, sx1 + 1):
                 if math.hypot((sx + 0.5) * SECTOR - tx, (sy + 0.5) * SECTOR - tz) > R + SECTOR * 0.75:
@@ -258,12 +259,12 @@ class Soft3D:
             budget -= len(tris)
             pv = [proj(*v) for v in verts]
             path = QPainterPath() if inst.selected else None
-            for i, j, k, rgb in tris:
+            for i, j, k, rgb, sh in tris:
                 a, b, c = pv[i], pv[j], pv[k]
                 if (a[0] < -50 and b[0] < -50 and c[0] < -50) or (a[0] > w + 50 and b[0] > w + 50 and c[0] > w + 50) or \
                         (a[1] < -50 and b[1] < -50 and c[1] < -50) or (a[1] > h + 50 and b[1] > h + 50 and c[1] > h + 50):
                     continue
-                items.append((a[2] + b[2] + c[2], a, b, c, rgb))
+                items.append((a[2] + b[2] + c[2], a, b, c, rgb, inst, i, j, k, sh))
                 if path is not None:
                     path.moveTo(a[0], a[1])
                     path.lineTo(b[0], b[1])
@@ -273,7 +274,10 @@ class Soft3D:
                 sel_paths.append(path)
         items.sort(key=lambda t: t[0])
         p.setRenderHint(QPainter.RenderHint.Antialiasing, len(items) < 6000)
-        for _d, a, b, c, rgb in items:
+        textured = len(items) <= 4000          # маленькая сцена (предмет, одна модель): рисуем с настоящей текстурой
+        for _d, a, b, c, rgb, inst, i, j, k, sh in items:
+            if textured and self._draw_textured(p, inst, a, b, c, i, j, k, sh):
+                continue
             pen, brush = self._brush_for(rgb)
             p.setPen(pen)
             p.setBrush(brush)
@@ -295,12 +299,12 @@ class Soft3D:
             p.setBrush(QBrush(col))
             p.setPen(QPen(QColor(255, 240, 40) if m.selected else QColor(0, 0, 0, 200), 2 if m.selected else 1))
             p.drawPolygon(QPolygonF([QPointF(sx_, sy_ - d), QPointF(sx_ + d, sy_), QPointF(sx_, sy_ + d), QPointF(sx_ - d, sy_)]))
-            gx, gy, _g = proj(m.x, self.terrain.height_at_world(m.x, m.z), m.z)
+            gx, gy, _g = proj(m.x, ter.height_at_world(m.x, m.z) if ter is not None else m.y, m.z)
             p.setPen(QPen(QColor(col.red(), col.green(), col.blue(), 120), 1, Qt.DotLine))
             p.drawLine(QPointF(sx_, sy_), QPointF(gx, gy))
 
         # --- кисть
-        if self.terrain_mode and self._hover is not None:
+        if ter is not None and self.terrain_mode and self._hover is not None:
             hx, hy = self._hover
             pts = []
             for k in range(48):
@@ -315,6 +319,57 @@ class Soft3D:
         p.setPen(QColor(255, 255, 255, 220))
         p.drawText(8, h - 8, 'Объёмный вид · правая кнопка — вращать/наклонять, левая и средняя — двигать, колесо — масштаб, '
                              'кнопка «Вид сверху» — вернуться к карте')
+
+    def _tex_qimage(self, inst):
+        lib = getattr(inst, 'texture_library', None)
+        name = getattr(inst, 'texture_name', '')
+        if lib is None or not name or getattr(inst, 'uvs', None) is None:
+            return None
+        cache = self.__dict__.setdefault('_texq', {})
+        key = name.lower()
+        if key not in cache:
+            q = None
+            try:
+                img = lib.image_for(name)
+                if img is not None:
+                    rgba = img.convert('RGBA')
+                    q = QImage(rgba.tobytes(), rgba.width, rgba.height, 4 * rgba.width, QImage.Format_RGBA8888).copy()
+            except Exception:
+                q = None
+            cache[key] = q
+        return cache[key]
+
+    def _draw_textured(self, p, inst, a, b, c, i, j, k, sh):
+        q = self._tex_qimage(inst)
+        uvs = inst.uvs
+        if q is None or max(i, j, k) >= len(uvs):
+            return False
+        W, H = q.width(), q.height()
+        (u0, v0), (u1, v1), (u2, v2) = uvs[i], uvs[j], uvs[k]
+        u0, v0, u1, v1, u2, v2 = u0 * W, v0 * H, u1 * W, v1 * H, u2 * W, v2 * H
+        det = u0 * (v1 - v2) - v0 * (u1 - u2) + (u1 * v2 - u2 * v1)
+        if abs(det) < 1e-9:
+            return False
+        # аффинное преобразование: пиксели текстуры -> экран (x = A*u + C*v + E, y = B*u + D*v + F)
+        def solve(x0, x1, x2):
+            A = (x0 * (v1 - v2) - v0 * (x1 - x2) + (x1 * v2 - x2 * v1)) / det
+            C = (u0 * (x1 - x2) - x0 * (u1 - u2) + (u1 * x2 - u2 * x1)) / det
+            E = (u0 * (v1 * x2 - v2 * x1) - v0 * (u1 * x2 - u2 * x1) + x0 * (u1 * v2 - u2 * v1)) / det
+            return A, C, E
+        A, C, E = solve(a[0], b[0], c[0])
+        B, D, F = solve(a[1], b[1], c[1])
+        path = QPainterPath()
+        path.moveTo(a[0], a[1]); path.lineTo(b[0], b[1]); path.lineTo(c[0], c[1]); path.closeSubpath()
+        p.save()
+        p.setClipPath(path)
+        p.setTransform(QTransform(A, B, C, D, E, F))
+        p.drawImage(0, 0, q)
+        p.restore()
+        if sh < 0.98:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(0, 0, 0, int((1.0 - sh) * 150)))
+            p.drawPath(path)
+        return True
 
     # ---- выбор и мышь в объёмном виде ----------------------------------------------
 
