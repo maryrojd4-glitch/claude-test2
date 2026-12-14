@@ -30,13 +30,19 @@ jobs:
         env:
           MODMAKER_SELFTEST: '1'
           QT_QPA_PLATFORM: offscreen
+          GH_TOKEN: ${{ github.token }}
         run: |
+          mkdir -p /tmp/rel game_data
+          gh release download PZ-1 -p '*.zip' -D /tmp/rel
+          for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d game_data; done
+          export MODMAKER_SELFTEST_GAME="$PWD/game_data"
           pyinstaller --noconfirm --console --name ModMakerDebug --paths app \
             --add-data "app/dbformat;dbformat" --add-data "app/malachite_data;malachite_data" \
             --collect-submodules OpenGL --hidden-import OpenGL.platform.win32 \
             --distpath dbg app/main.py > /dev/null 2>&1
           timeout 90 ./dbg/ModMakerDebug/ModMakerDebug.exe 2>&1 | tee selftest.txt
           echo "exit code: ${PIPESTATUS[0]}"
+          grep -q "SELFTEST GAME OK" selftest.txt
           grep -q "SELFTEST OK" selftest.txt
       - name: Pack
         shell: pwsh

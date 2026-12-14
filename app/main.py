@@ -827,6 +827,30 @@ def main():
         import eidb_schema
         eidb_schema.Schema()
         from PySide6.QtCore import QTimer
+        gdir = os.environ.get('MODMAKER_SELFTEST_GAME')
+        if gdir:
+            # настоящая проверка собранной программы: открыть зону меню, предметы, кадр объёмного вида
+            import traceback
+            try:
+                from pathlib import Path as _P
+                win.show()
+                win._load_zone(str(_P(gdir) / 'Maps' / 'zonemainmenunew.mpr'))
+                assert win.viewport.terrain is not None, 'зона не загрузилась'
+                assert win.viewport.mob_doc is not None, 'объекты зоны не загрузились'
+                for _ in range(5):
+                    app.processEvents()
+                img = win.viewport.grab()
+                assert not img.isNull()
+                win._open_items()
+                assert getattr(win, '_items_dialog', None) is not None, 'окно предметов не открылось'
+                for _ in range(5):
+                    app.processEvents()
+                win._items_dialog.view.grab()
+                print('SELFTEST GAME OK')
+            except Exception:
+                traceback.print_exc()
+                print('SELFTEST GAME FAILED')
+                sys.exit(3)
         QTimer.singleShot(1500, app.quit)
         code = app.exec()
         print('SELFTEST OK')
