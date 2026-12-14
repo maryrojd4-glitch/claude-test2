@@ -34,7 +34,7 @@ jobs:
         run: |
           mkdir -p /tmp/rel game_data
           gh release download PZ-1 -p '*.zip' -D /tmp/rel
-          for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d game_data; done
+          for z in /tmp/rel/*.zip; do python -m zipfile -e "$z" game_data; done
           export MODMAKER_SELFTEST_GAME="$PWD/game_data"
           pyinstaller --noconfirm --console --name ModMakerDebug --paths app \
             --add-data "app/dbformat;dbformat" --add-data "app/malachite_data;malachite_data" \
