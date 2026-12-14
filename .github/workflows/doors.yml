@@ -1,0 +1,26 @@
+name: doors-test
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install Pillow numpy pytest
+      - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p game_data /tmp/rel
+          gh release download PZ-1 -p '*.zip' -D /tmp/rel
+          for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d game_data; done
+          python tools/add_door_test.py game_data out
+          find out -name '*.bak' -delete
+          (cd out && zip -qr ../doors_test.zip .)
+          gh release delete doors-test -y --cleanup-tag 2>/dev/null || true
+          gh release create doors-test doors_test.zip --title "Тест дверей (8 стандартных дверей)" --notes "README внутри. Maps/zone1.mob в копию игры, НОВАЯ игра."

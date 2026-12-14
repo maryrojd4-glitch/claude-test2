@@ -516,7 +516,7 @@ def add_lever_row(database_res, out_path, template, clone_from='stst57', place1=
 
 def place_lever_in_mob(mob_path, template, texture, src_mob, src_template='stst57', x=0.0, y=0.0, z=0.0, yaw_deg=0.0,
                        out_path=None, name=None, keep_original=False, complection=(0.0, 0.0, 0.5),
-                       science=(1, 0, 0)):
+                       science=(1, 0, 0), require_door=True):
     """keep_original=True: the stock door instance is kept as it is (template, texture, parent id), only position/rotation change.
     Adds one ID_LEVER (a door) copied from an original door instance found in `src_mob` (door flags, 2 states,
     recalc-AI-graph) and re-pointed at the new model."""
@@ -526,7 +526,7 @@ def place_lever_in_mob(mob_path, template, texture, src_mob, src_template='stst5
     base = None
     for o in mob_parser.find_all(ssec.children, 'ID_LEVER'):
         g = lambda k: (lambda f: f.value if f else None)(mob_parser.find_first(o.children, k))
-        if g('ID_OBJTEMPLATE') == src_template and g('ID_LEVER_IS_DOOR') == 1:
+        if g('ID_OBJTEMPLATE') == src_template and (g('ID_LEVER_IS_DOOR') == 1 or not require_door):
             base = o
             break
     if base is None:
