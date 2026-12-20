@@ -44,7 +44,7 @@ def build(game, out, hut_xy=(60.6, 136.2), hut_r=6.0, exp=100):
         'check': ('Q99 alive?', ['Not(IsEqual(GSGetVar(0,"Q99ALIVE"),1))']),
         'action': ('Q99 alive', ['GSSetVar(0,"Q99ALIVE",1)', 'ConsoleString("Q99: scripts of this map run")']),
     }]
-    ids = Q.add_script_chain(mob, mob, chains)
+    ids = None   # скрипты квеста теперь пишет tools/add_text_scripts.py В ТЕКСТОВЫЙ чанк (граф 0x1E00 игра не исполняет)
     text = Q.quest_text('Дойти до развалин',
                         'Неподалёку виднеются древние развалины. Стоит взглянуть на них поближе.',
                         [('Дойти до развалин', 'Развалины с колоннами находятся недалеко от места, где вы начали путь.'),

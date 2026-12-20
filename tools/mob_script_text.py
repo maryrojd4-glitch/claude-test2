@@ -84,7 +84,7 @@ import re
 def one_shot(name, actions, condition=''):
     """Текст Script в стиле оригинала: условие, затем KillScript и действия. condition - строки внутри if ( ... )."""
     acts = '\n'.join('    ' + a for a in actions)
-    cond = ''.join('    %s\n' % c for c in (condition.split('\n') if condition else []))
+    cond = ''.join('    %s\n' % c.strip() for c in (condition.split('\n') if condition else []))
     return 'Script %s\n(\n  if\n  (\n%s  )\n  then\n  (\n    KillScript(  ) \n%s\n  )\n)\n' % (name, cond, acts)
 
 
