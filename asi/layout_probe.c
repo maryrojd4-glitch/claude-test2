@@ -1,12 +1,13 @@
 /* ei_layout_probe.asi - ДИАГНОСТИЧЕСКИЙ плагин: ничего не меняет в игре, только пишет в layout_probe.log
- * координаты/параметры вызовов функций интерфейса лагеря (инвентарь), чтобы найти, где задаётся раскладка ячеек.
+ * координаты/параметры вызовов (v2: только 5 редких функций, патч при приостановленных потоках) функций интерфейса лагеря (инвентарь), чтобы найти, где задаётся раскладка ячеек.
  * Адреса и начала функций взяты из game.exe (Dejavu/PZ-1, база 0x400000); перед установкой хука начало проверяется,
  * если байты не совпадают - хук не ставится. Удалить плагин = удалить файл .asi. */
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include <tlhelp32.h>
 
-#define NHOOK 9
+#define NHOOK 5
 #define MAXLOG 30000
 
 typedef struct { DWORD addr; BYTE len; BYTE bytes[8]; const char* name; } Site;
@@ -14,11 +15,7 @@ static const Site sites[NHOOK] = {
     {0x5e70e0, 6, {0x83,0xec,0x10,0x53,0x8b,0xd9}, "ui_e70e0"},
     {0x5e7680, 6, {0x83,0xec,0x18,0x53,0x8b,0xd9}, "ui_e7680"},
     {0x5e8450, 6, {0x83,0xec,0x20,0x53,0x8b,0xd9}, "ui_e8450"},
-    {0x5ffcc0, 7, {0x83,0xec,0x08,0x8b,0x44,0x24,0x0c}, "hit_test"},
-    {0x5fc8f0, 7, {0x83,0xec,0x0c,0x8b,0x54,0x24,0x14}, "point_in_area"},
     {0x5eca10, 5, {0x55,0x8b,0xec,0x6a,0xff}, "item_draw"},
-    {0x5feb90, 5, {0x53,0x8b,0x5c,0x24,0x08}, "object_draw"},
-    {0x5fecc0, 6, {0x56,0x57,0x8b,0xf9,0x33,0xf6}, "draw2d"},
     {0x5ee310, 5, {0x56,0x8d,0x54,0x24,0x0c}, "slot_click"},
 };
 BYTE* tramp[NHOOK];
@@ -31,12 +28,12 @@ void __cdecl probe_log(int id, DWORD self, DWORD* sp) {
     if (total > MAXLOG || logf == INVALID_HANDLE_VALUE) return;
     /* дедупликация: пропускаем повторы одинаковых (id, this, аргументы) */
     DWORD h = (DWORD)id * 2654435761u ^ self;
-    for (int i = 0; i < 12; i++) h = (h * 16777619u) ^ sp[1 + i];
+    for (int i = 0; i < 8; i++) h = (h * 16777619u) ^ sp[1 + i];
     for (int i = 0; i < nseen[id]; i++) if (seen[id][i] == h) return;
     if (nseen[id] < 512) seen[id][nseen[id]++] = h;
     char buf[400];
     int n = wsprintfA(buf, "%s this=%08x ret=%08x args:", sites[id].name, self, sp[0]);
-    for (int i = 0; i < 12; i++) n += wsprintfA(buf + n, " %08x", sp[1 + i]);
+    for (int i = 0; i < 8; i++) n += wsprintfA(buf + n, " %08x", sp[1 + i]);
     buf[n++] = '\r'; buf[n++] = '\n';
     DWORD w; WriteFile(logf, buf, n, &w, NULL);
     InterlockedIncrement(&total);
@@ -52,8 +49,26 @@ void __cdecl probe_log(int id, DWORD self, DWORD* sp) {
             "call _probe_log\n addl $12, %%esp\n" \
             "popfl\n popal\n" \
             "jmp *_tramp+" #N "*4\n" ::); }
-STUB(0) STUB(1) STUB(2) STUB(3) STUB(4) STUB(5) STUB(6) STUB(7) STUB(8)
-static void (*stubs[NHOOK])(void) = {stub0,stub1,stub2,stub3,stub4,stub5,stub6,stub7,stub8};
+STUB(0) STUB(1) STUB(2) STUB(3) STUB(4)
+static void (*stubs[NHOOK])(void) = {stub0,stub1,stub2,stub3,stub4};
+
+static void freeze(int on) {
+    static HANDLE th[256]; static int n;
+    if (on) {
+        n = 0;
+        HANDLE sn = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        THREADENTRY32 e; e.dwSize = sizeof e;
+        if (sn != INVALID_HANDLE_VALUE && Thread32First(sn, &e)) do {
+            if (e.th32OwnerProcessID == GetCurrentProcessId() && e.th32ThreadID != GetCurrentThreadId() && n < 256) {
+                HANDLE h = OpenThread(THREAD_SUSPEND_RESUME, FALSE, e.th32ThreadID);
+                if (h) { SuspendThread(h); th[n++] = h; }
+            }
+        } while (Thread32Next(sn, &e));
+        if (sn != INVALID_HANDLE_VALUE) CloseHandle(sn);
+    } else {
+        for (int i = 0; i < n; i++) { ResumeThread(th[i]); CloseHandle(th[i]); }
+    }
+}
 
 static char logpath[MAX_PATH * 2];
 static DWORD logerr;
@@ -79,6 +94,7 @@ static DWORD WINAPI worker(LPVOID p) {
         MessageBoxW(NULL, msg, L"EI layout probe", MB_OK | MB_TOPMOST | MB_SETFOREGROUND);
     }
     Sleep(2000); /* пусть игра распакуется/инициализируется */
+    freeze(1);
     for (int i = 0; i < NHOOK; i++) {
         BYTE* t = (BYTE*)(size_t)sites[i].addr;
         int ok = !IsBadReadPtr(t, 8) && memcmp(t, sites[i].bytes, sites[i].len) == 0;
@@ -97,6 +113,7 @@ static DWORD WINAPI worker(LPVOID p) {
         FlushInstructionCache(GetCurrentProcess(), t, 8);
         int n = wsprintfA(b, "HOOK %s at %08x\r\n", sites[i].name, sites[i].addr); WriteFile(logf, b, n, &w, NULL);
     }
+    freeze(0);
     return 0;
 }
 
