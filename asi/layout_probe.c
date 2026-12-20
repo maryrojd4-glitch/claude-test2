@@ -1,5 +1,5 @@
 /* ei_layout_probe.asi - ДИАГНОСТИЧЕСКИЙ плагин: ничего не меняет в игре, только пишет в layout_probe.log
- * координаты/параметры вызовов (v2: только 5 редких функций, патч при приостановленных потоках) функций интерфейса лагеря (инвентарь), чтобы найти, где задаётся раскладка ячеек.
+ * координаты/параметры вызовов (v2: только 5 редких функций, без заморозки потоков (она роняла игру на загрузке)) функций интерфейса лагеря (инвентарь), чтобы найти, где задаётся раскладка ячеек.
  * Адреса и начала функций взяты из game.exe (Dejavu/PZ-1, база 0x400000); перед установкой хука начало проверяется,
  * если байты не совпадают - хук не ставится. Удалить плагин = удалить файл .asi. */
 #include <windows.h>
@@ -52,7 +52,7 @@ void __cdecl probe_log(int id, DWORD self, DWORD* sp) {
 STUB(0) STUB(1) STUB(2) STUB(3) STUB(4)
 static void (*stubs[NHOOK])(void) = {stub0,stub1,stub2,stub3,stub4};
 
-static void freeze(int on) {
+__attribute__((unused)) static void freeze(int on) {
     static HANDLE th[256]; static int n;
     if (on) {
         n = 0;
@@ -94,7 +94,6 @@ static DWORD WINAPI worker(LPVOID p) {
         MessageBoxW(NULL, msg, L"EI layout probe", MB_OK | MB_TOPMOST | MB_SETFOREGROUND);
     }
     Sleep(2000); /* пусть игра распакуется/инициализируется */
-    freeze(1);
     for (int i = 0; i < NHOOK; i++) {
         BYTE* t = (BYTE*)(size_t)sites[i].addr;
         int ok = !IsBadReadPtr(t, 8) && memcmp(t, sites[i].bytes, sites[i].len) == 0;
@@ -113,7 +112,6 @@ static DWORD WINAPI worker(LPVOID p) {
         FlushInstructionCache(GetCurrentProcess(), t, 8);
         int n = wsprintfA(b, "HOOK %s at %08x\r\n", sites[i].name, sites[i].addr); WriteFile(logf, b, n, &w, NULL);
     }
-    freeze(0);
     return 0;
 }
 
