@@ -1771,7 +1771,9 @@ class _ViewportCore(_ViewBase):
     # Ctrl+left-drag orbits the camera while a brush is active.
 
     BRUSH_NAMES = {'raise': 'поднять', 'lower': 'опустить', 'smooth': 'сгладить', 'flatten': 'выровнять',
-                   'water': 'вода', 'unwater': 'убрать воду', 'paint': 'плитки'}
+                   'water': 'вода', 'unwater': 'убрать воду', 'paint': 'плитки',
+                   'ai_close': 'граф ИИ: нельзя ходить', 'ai_open': 'граф ИИ: можно ходить'}
+    graph_brush_cb = None        # функция (режим, x, y, радиус), её задаёт окно «Граф ИИ»
 
     def reload_ground_textures(self):
         """После переноса текстуры: перечитать исходные текстуры земли и перепечь все сектора."""
@@ -1964,6 +1966,11 @@ class _ViewportCore(_ViewBase):
             return
         x, y, h = hit
         self._hover = (x, y)
+        if self.terrain_mode in ('ai_close', 'ai_open'):
+            if self.graph_brush_cb is not None:
+                self.graph_brush_cb(self.terrain_mode, x, y, self.brush_radius)
+            self.update()
+            return
         if self.terrain_mode == 'water':
             lvl = getattr(self, 'water_level', None)
             if lvl is None:
@@ -2006,7 +2013,7 @@ class _ViewportCore(_ViewBase):
 
     def _after_stroke(self):
         """Objects stand on the ground by an offset, so after a stroke they follow the new terrain."""
-        if self.mob_doc is not None:
+        if self.mob_doc is not None and self.terrain_mode not in ('ai_close', 'ai_open'):
             for obj in self.mob_doc.objects:
                 self._reposition_object(obj)
         self._brush_touched = set()
