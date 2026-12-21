@@ -51,7 +51,9 @@ def _walk(fs):
 
 
 def add_script_chain(mob_path, out_path, chains, var_prefix=None):
-    """chains = list of dicts: {'check': (title, [condition lines]), 'action': (title, [command lines])}.
+    """УСТАРЕЛО: пишет в графовую секцию VSS (0x1E00), которую игра НЕ исполняет (подтверждено в игре 2026-12-20);
+    рабочий путь - app/mob_script_text.py (текстовый чанк).
+    chains = list of dicts: {'check': (title, [condition lines]), 'action': (title, [command lines])}.
     Every chain = a root CHECK linked (PATH) to a TRIGER. Returns the list of new ids."""
     fields, _ = mob_parser.parse_mob_file(mob_path)
     sec = [x for x in _walk(fields) if x.name == 'ID_VSS_SECTION']
