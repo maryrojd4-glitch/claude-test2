@@ -40,7 +40,9 @@ def test_dialog():
     d._save_script(); assert 'уже есть' in d.status.text()
     d._save_texts(); assert 'записаны' in d.status.text(), d.status.text()
     d._save_db(); assert 'записана' in d.status.text(), d.status.text()
-    assert new_quest.script_has_quest(root + '/Maps/zone1.mob', 'q99g')
+    import mob_script_text as T, quest_script
+    txt, _ = T.read_text(open(root + '/Maps/zone1.mob', 'rb').read())
+    assert quest_script.has_quest(txt, 'q99g')       # скрипты - в текстовом чанке, а не в VSS
     r = ResFile(root + '/Res/texts.res'); assert b'#quest q99g' in r.open('map.txt').read(); r.close()
     print('ok')
 
