@@ -29,7 +29,7 @@ def test_availability():
     d.rows[0][0].setCurrentText('q.gz13k.q50bk')
     d._save()
     assert got, d.status.text()
-    f, _ = mob_parser.parse_mob_file(root + '/Maps/bz10k.mob')
-    cmds = [c.value for x in new_quest._walk(f) if x.name == 'ID_VSS_TRIGER' for c in x.children if c.name == 'ID_VSS_COMMANDS']
-    assert 'GSSetVarMax(0,"b.YCF.Yc47",1)' in cmds
+    import mob_script_text as T
+    txt, _ = T.read_text(open(root + '/Maps/bz10k.mob', 'rb').read())
+    assert 'GSSetVarMax( 0, "b.YCF.Yc47", 1 )' in txt        # правило - в текстовом чанке, а не в VSS
     print('ok')

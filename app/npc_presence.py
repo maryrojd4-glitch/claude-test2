@@ -22,47 +22,75 @@ def unit_names(mob_path):
     return out
 
 
+def _text(mob_path):
+    import mob_script_text
+    return mob_script_text.read_text(open(mob_path, 'rb').read())[0]
+
+
+_BLOCK = re.compile(r'^Script (\S+)\n\(\n  if\n  \(\n(.*?)  \)\n  then\n  \(\n(.*?)\n  \)\n\)\n', re.M | re.S)
+
+
 def variables_in_script(mob_path):
-    """Имена переменных, которые уже встречаются в скрипте зоны (для подсказки)."""
-    fields, _ = mob_parser.parse_mob_file(mob_path)
+    """Имена переменных, которые уже встречаются в скрипте зоны (текстовый чанк - то, что исполняет игра)."""
     seen = []
-    for x in new_quest._walk(fields):
-        if x.name in ('ID_VSS_CHECK', 'ID_VSS_TRIGER'):
-            for c in x.children:
-                if c.name == 'ID_VSS_COMMANDS':
-                    for v in re.findall(r'GS[GgSs]et[Vv]ar(?:Max)?\(0,"([^"]+)"', c.value):
-                        if v not in seen:
-                            seen.append(v)
+    for v in re.findall(r'GS[GgSs]et[Vv]ar(?:Max)?\(\s*0,\s*"([^"]+)"', _text(mob_path)):
+        if v not in seen:
+            seen.append(v)
     return seen
 
 
 def presence_rules(mob_path):
-    """[(заголовок, условие, действие)] — правила со скрытием/показом (HideObject) в скрипте зоны."""
-    fields, _ = mob_parser.parse_mob_file(mob_path)
-    nodes, links = {}, []
-    for x in new_quest._walk(fields):
-        if x.name in ('ID_VSS_CHECK', 'ID_VSS_TRIGER'):
-            d = {c.name: c.value for c in x.children}
-            nodes[d['ID_VSS_ID']] = d
-        elif x.name == 'ID_VSS_PATH':
-            d = {c.name: c.value for c in x.children}
-            links.append((d['ID_VSS_SRC_ID'], d['ID_VSS_DST_ID']))
+    """[(имя скрипта, условие, действие)] — правила со скрытием/показом (HideObject) в скрипте зоны."""
     out = []
-    for s, t in links:
-        if s in nodes and t in nodes and 'HideObject' in nodes[t]['ID_VSS_COMMANDS']:
-            out.append((nodes[t]['ID_VSS_TITLE'], nodes[s]['ID_VSS_COMMANDS'].replace('\r\n', ' И '),
-                        nodes[t]['ID_VSS_COMMANDS'].replace('\r\n', '; ')))
+    blocks = list(_BLOCK.finditer(_text(mob_path)))
+    caller = {}                 # скрипт-действие -> условие скрипта-проверки, который его вызывает (цепочка как в оригинале)
+    for m in blocks:
+        cond = ' И '.join(' '.join(c.split()) for c in m.group(2).split('\n') if c.strip())
+        for callee in re.findall(r'^\s*(\S+)\( this \)', m.group(3), re.M):
+            caller[callee] = cond
+    for m in blocks:
+        name, cond, act = m.group(1), m.group(2), m.group(3)
+        if 'HideObject' not in act:
+            continue
+        conds = ' И '.join(' '.join(c.split()) for c in cond.split('\n') if c.strip()) or caller.get(name) or 'всегда (при входе)'
+        acts = '; '.join(' '.join(a.split()) for a in act.split('\n') if a.strip() and 'KillScript' not in a)
+        out.append((name, conds, acts))
     return out
 
 
 def condition(var, value, op='='):
+    """Условие в написании оригинальных скриптов (с пробелами)."""
+    g = 'GSGetVar( 0, "%s" )' % var
     if op == '=':
-        return 'IsEqual(GSGetVar(0,"%s"),%d)' % (var, value)
+        return 'IsEqual( %s , %d ) ' % (g, value)
     if op == '>=':
-        return 'Not(IsLess(GSGetVar(0,"%s"),%d))' % (var, value)
+        return 'Not( IsLess( %s , %d )  ) ' % (g, value)
     if op == '<':
-        return 'IsLess(GSGetVar(0,"%s"),%d)' % (var, value)
+        return 'IsLess( %s , %d ) ' % (g, value)
     raise ValueError(op)
+
+
+def _unique_name(text, base):
+    base = re.sub(r'\W', '', base) or 'Rule'
+    i = 1
+    while re.search(r'^(?:Declare)?Script %s%d\b' % (re.escape(base), i), text, re.M):
+        i += 1
+    return '%s%d' % (base, i)
+
+
+def _add(mob_path, out_path, base, conds, actions):
+    """Одноразовое правило в ТЕКСТОВЫЙ чанк скриптов (его исполняет игра; VSS-узлы игра не исполняет)."""
+    import mob_script_text as T
+    raw = open(mob_path, 'rb').read()
+    text, _ = T.read_text(raw)
+    name = _unique_name(text, base)
+    new = T.add_script(text, name, T.one_shot(name, actions, condition='\n'.join(conds)), call=True)
+    data = T.write_text(raw, new)
+    with open(out_path + '.tmp', 'wb') as f:
+        f.write(data)
+    import os
+    os.replace(out_path + '.tmp', out_path)
+    return name
 
 
 def add_presence_rule(mob_path, out_path, npc, hide, conditions, title=None):
@@ -74,11 +102,9 @@ def add_presence_rule(mob_path, out_path, npc, hide, conditions, title=None):
     names = [n for n, _ in unit_names(mob_path)]
     if npc not in names:
         raise new_quest.QuestError('в зоне нет существа «%s»' % npc)
-    title = title or ('%s %s' % ('Hide' if hide else 'Show', npc))
     conds = [condition(*c) for c in conditions]
-    cmd = 'HideObject(GetObjectByName("%s"),%d)' % (npc, 1 if hide else 0)
-    return new_quest.add_script_chain(mob_path, out_path, [
-        {'start': True, 'check': (title + ' if', conds), 'action': (title, [cmd])}])
+    cmd = 'HideObject( GetObjectByName( "%s" ) , %d ) ' % (npc, 1 if hide else 0)
+    return _add(mob_path, out_path, ('MmHide' if hide else 'MmShow') + npc, conds, [cmd])
 
 
 def add_dialog_rule(mob_path, out_path, npc, briefing, conditions, value=1):
@@ -92,6 +118,5 @@ def add_dialog_rule(mob_path, out_path, npc, briefing, conditions, value=1):
     if not conditions:
         raise new_quest.QuestError('нужно хотя бы одно условие')
     var = 'b.%s.%s' % (npc, briefing)
-    return new_quest.add_script_chain(mob_path, out_path, [
-        {'check': ('%s ready if' % briefing, [condition(*c) for c in conditions]),
-         'action': ('Brief %s' % briefing, ['GSSetVarMax(0,"%s",%d)' % (var, value)])}])
+    return _add(mob_path, out_path, 'MmBrief' + briefing, [condition(*c) for c in conditions],
+                ['GSSetVarMax( 0, "%s", %d ) ' % (var, value)])

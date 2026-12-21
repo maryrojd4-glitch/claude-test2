@@ -1,4 +1,5 @@
-"""Usage: add_glow_test.py GAME_DIR OUT_DIR  -- test mod on a COPY of zone1: near the ruin column 'DgunColoumn01-1856'
+"""УСТАРЕЛО: пишет в графовую секцию VSS (0x1E00), которую игра НЕ исполняет (подтверждено в игре 2026-12-20). Рабочий путь - app/mob_script_text.py (текстовый чанк).
+Usage: add_glow_test.py GAME_DIR OUT_DIR  -- test mod on a COPY of zone1: near the ruin column 'DgunColoumn01-1856'
 the built-in particle effects used by the original maps are played one after another (each with its name in the console)."""
 import os
 import shutil
