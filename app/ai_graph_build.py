@@ -309,7 +309,8 @@ def object_proxies(mob_path, figures_res, accumulate=True):
         if o.kind not in ('object', 'lever', 'torch') or o.field is None:
             continue
         rot_f = mob_parser.find_first(o.field.children, 'ID_OBJROTATION')
-        q = tuple(rot_f.value) if rot_f is not None and rot_f.value else (0.0, 0.0, 0.0, 1.0)
+        q = tuple(rot_f.value) if rot_f is not None and rot_f.value else (1.0, 0.0, 0.0, 0.0)
+        q = (q[1], q[2], q[3], q[0])        # в .mob кватернион W,X,Y,Z; _rot ждёт x,y,z,w (так совпадение с оригиналом выше)
         key = (o.template.lower(), tuple(o.body_parts or ()))
         if key not in cache:
             parts = mob_scene.resolve_model_parts(o.template, res, o.body_parts or None)

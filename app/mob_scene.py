@@ -125,14 +125,35 @@ class SceneObject:
 
 
 def _quat_to_yaw_deg(quat):
+    """Поворот объекта вокруг вертикали (в градусах, против часовой стрелки при взгляде сверху).
+    В .mob кватернион хранится как W, X, Y, Z (подтверждено: единица = 1,0,0,0; у реальных объектов
+    ненулевые только 1-й и 4-й компоненты; документация Kyr4l: «units turn about Z: w and z»)."""
     if not quat or len(quat) != 4:
         return 0.0
-    x, y, z, w = quat
-    # yaw around the "height" axis (see module docstring: unconfirmed
-    # which world axis that is in absolute terms, but consistent with
-    # the Z-up convention used elsewhere for these models)
-    yaw = math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
-    return math.degrees(yaw)
+    w, x, y, z = quat
+    return math.degrees(math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z)))
+
+
+def _quat_mul(a, b):
+    """Произведение кватернионов (w, x, y, z)."""
+    aw, ax, ay, az = a
+    bw, bx, by, bz = b
+    return (aw * bw - ax * bx - ay * by - az * bz,
+            aw * bx + ax * bw + ay * bz - az * by,
+            aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw)
+
+
+def rotated_quat(quat, delta_deg):
+    """Кватернион после дополнительного поворота на delta_deg вокруг вертикали (наклон, если был, сохраняется)."""
+    q = tuple(quat) if quat and len(quat) == 4 else (1.0, 0.0, 0.0, 0.0)
+    h = math.radians(delta_deg) / 2.0
+    r = _quat_mul((math.cos(h), 0.0, 0.0, math.sin(h)), q)
+    n = math.sqrt(sum(c * c for c in r)) or 1.0
+    return tuple(c / n for c in r)
+
+
+ROTATABLE_KINDS = ('object', 'unit', 'lever', 'torch')
 
 
 def _clean_body_parts(raw_list):
@@ -375,6 +396,26 @@ class MobDocument:
         self.dirty = True
         scene_obj.x, scene_obj.y, scene_obj.z = x, y, z
         mob_parser.set_field(scene_obj.field, KIND_FIELDS[scene_obj.kind][2], (x, y, z))
+
+    def rotate_object(self, scene_obj, delta_deg=None, yaw_deg=None):
+        """Поворачивает объект вокруг вертикали: на delta_deg или до абсолютного yaw_deg.
+        Пишет ID_OBJROTATION в дерево полей; возвращает новый yaw. Только для объектов/существ/рычагов/факелов."""
+        if scene_obj.kind not in ROTATABLE_KINDS or scene_obj.field is None:
+            raise ValueError('этот тип объекта не поворачивается')
+        rot_f = mob_parser.find_first(scene_obj.field.children, 'ID_OBJROTATION')
+        old = tuple(rot_f.value) if rot_f is not None and rot_f.value else (1.0, 0.0, 0.0, 0.0)
+        if delta_deg is None:
+            delta_deg = (yaw_deg or 0.0) - _quat_to_yaw_deg(old)
+        q = rotated_quat(old, delta_deg)
+        if rot_f is None:       # у объекта нет поля поворота: добавляем сразу после позиции
+            kids = scene_obj.field.children
+            pos = mob_parser.find_first(kids, 'ID_OBJPOSITION')
+            kids.insert(kids.index(pos) + 1 if pos in kids else len(kids), mob_parser.make_field(0x0000B00A, q))
+        else:
+            mob_parser.set_field(scene_obj.field, 'ID_OBJROTATION', q)
+        scene_obj.yaw_deg = _quat_to_yaw_deg(q)
+        self.dirty = True
+        return scene_obj.yaw_deg
 
     def set_marker_param(self, scene_obj, **params):
         """Edits light/sound/particle parameters in the real field tree and

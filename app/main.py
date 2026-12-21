@@ -79,6 +79,9 @@ class MainWindow(QMainWindow):
         bar.addSeparator()
         for text, slot in (
             ('Дублировать (Ctrl+D)', lambda: self.viewport.duplicate_selected()),
+            ('Повернуть +15° (R)', lambda: self.viewport.rotate_selected(delta_deg=15.0)),
+            ('Повернуть −15° (Shift+R)', lambda: self.viewport.rotate_selected(delta_deg=-15.0)),
+            ('Повернуть на угол...', lambda: self._rotate_dialog()),
             ('Удалить (Del)', lambda: self.viewport.delete_selected()),
             ('Переместить сюда (M)', lambda: self.viewport.move_selected_to_target()),
         ):
@@ -321,6 +324,17 @@ class MainWindow(QMainWindow):
         from minimap_dialog import MinimapDialog
         self._mm_dialog = MinimapDialog(self.viewport, self)
         self._mm_dialog.show()
+
+    def _rotate_dialog(self):
+        o = self.viewport.selected_obj
+        if o is None:
+            QMessageBox.information(self, 'Поворот', 'Сначала выберите объект (щёлкните по нему).')
+            return
+        from PySide6.QtWidgets import QInputDialog
+        a, ok = QInputDialog.getDouble(self, 'Поворот объекта', 'Угол, градусы (0 = как в модели, против часовой сверху):',
+                                       float(o.yaw_deg), -360.0, 360.0, 1)
+        if ok:
+            self.viewport.rotate_selected(yaw_deg=a)
 
     def _open_ai_graph(self):
         if self.viewport.mob_doc is None:

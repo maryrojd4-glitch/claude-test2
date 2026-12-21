@@ -1038,7 +1038,8 @@ class _ViewportCore(_ViewBase):
                 tex_name = obj.primary_texture or obj.secondary_texture
 
             instance = FigureInstance(positions, normals, triangles,
-                                       obj.x, height, obj.y, yaw_deg=obj.yaw_deg,
+                                       obj.x, height, obj.y, yaw_deg=-obj.yaw_deg,   # угол в .mob — против часовой при взгляде сверху; виду нужен обратный знак (оси Z↔Y)
+                                      
                                        uvs=uvs, texture_name=tex_name,
                                        texture_library=self.obj_textures,
                                        scene_obj=obj, bake_offset=bake,
@@ -1584,7 +1585,7 @@ class _ViewportCore(_ViewBase):
             if scene_obj.kind in ('light', 'sound', 'particle'):
                 extra = ' [параметры: %s]' % mob_scene.format_marker_params(scene_obj)
             self.statusChanged.emit(
-                'Выбран: %s "%s" (ID %s)%s — M передвинуть сюда, Ctrl+D дублировать, Del удалить'
+                'Выбран: %s "%s" (ID %s)%s — M передвинуть сюда, R повернуть, Ctrl+D дублировать, Del удалить'
                 % (scene_obj.kind, scene_obj.name or scene_obj.template, scene_obj.nid, extra)
             )
         else:
@@ -1643,6 +1644,23 @@ class _ViewportCore(_ViewBase):
         self._reposition_object(obj)
         self._edited()
         self.update()
+
+    def rotate_selected(self, delta_deg=None, yaw_deg=None):
+        """Поворот выбранного объекта вокруг вертикали (на delta_deg или до yaw_deg); пишется в ID_OBJROTATION."""
+        if self.selected_obj is None or self.mob_doc is None:
+            self.statusChanged.emit('Сначала выбери объект (щёлкни по нему)')
+            return
+        obj = self.selected_obj
+        try:
+            yaw = self.mob_doc.rotate_object(obj, delta_deg=delta_deg, yaw_deg=yaw_deg)
+        except ValueError as ex:
+            self.statusChanged.emit('%s: %s' % (obj.name or obj.template, ex))
+            return
+        for inst in self.obj_instances.get(id(obj), ()):
+            inst.yaw_deg = -yaw
+        self._edited()
+        self.update()
+        self.statusChanged.emit('Повёрнут: %s "%s", угол %.1f°' % (obj.kind, obj.name or obj.template, yaw))
 
     def duplicate_selected(self):
         if self.selected_obj is None or self.mob_doc is None:
@@ -2120,6 +2138,10 @@ class _ViewportCore(_ViewBase):
             self.duplicate_selected()
         elif key == Qt.Key_M:
             self.move_selected_to_target()
+        elif key == Qt.Key_R:
+            # R — на 15° против часовой, Shift+R — по часовой, Ctrl — на 90°, Alt — на 1°
+            d = 90.0 if (mods & Qt.ControlModifier) else (1.0 if (mods & Qt.AltModifier) else 15.0)
+            self.rotate_selected(delta_deg=-d if (mods & Qt.ShiftModifier) else d)
         elif key == Qt.Key_S and (mods & Qt.ControlModifier):
             self.save_mob()
         elif key == Qt.Key_BracketLeft:
