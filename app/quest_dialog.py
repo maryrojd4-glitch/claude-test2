@@ -39,8 +39,6 @@ class QuestDialog(QDialog):
         self.exp = QSpinBox(); self.exp.setRange(0, 100000); self.exp.setValue(100); form.addRow('Опыт:', self.exp)
         self.radius = QDoubleSpinBox(); self.radius.setRange(0.5, 50); self.radius.setValue(2.5)
         form.addRow('Радиус «дошла» (м):', self.radius)
-        self.delay = QSpinBox(); self.delay.setRange(0, 2000); self.delay.setValue(60)
-        form.addRow('Задержка выдачи после старта (тики):', self.delay)
         lay.addLayout(form)
         row = QHBoxLayout()
         self.pick_btn = QPushButton('Выбрать место кликом по карте')
@@ -56,7 +54,7 @@ class QuestDialog(QDialog):
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
         note = QLabel('Работайте на КОПИИ игры. При первой записи рядом создаётся .bak. Все три шага нужны; '
-                      'порядок любой. Работа в игре не проверялась — проверяйте.')
+                      'порядок любой. В игре подтверждено: скрипты из текстового чанка .mob выполняются и выдают квест; завершение «дошла до места» по тому же шаблону — проверяйте.')
         note.setWordWrap(True)
         lay.addWidget(note)
 
@@ -99,13 +97,13 @@ class QuestDialog(QDialog):
             self._say('В .mob есть несохранённые правки: сначала «Сохранить .mob», потом этот шаг.'); return
         qid = self.qid.text().strip()
         try:
-            if new_quest.script_has_quest(str(self.mob), qid):
-                self._say('В скрипте уже есть квест «%s».' % qid); return
-            new_quest.add_script_chain(str(self.mob), str(self.mob), new_quest.simple_chains(
-                qid, self.zone.text().strip(), self.spot, self.radius.value(), self.delay.value()))
+            import quest_script, safesave
+            safesave.backup_once(str(self.mob))
+            names = quest_script.add_to_mob(str(self.mob), str(self.mob), qid, self.zone.text().strip(), self.spot,
+                                            self.radius.value())
         except Exception as ex:
             self._say('Ошибка: %s' % ex); return
-        self._say('Скрипт записан в %s (копия — .bak). .mob перечитан.' % self.mob.name)
+        self._say('Скрипты %s записаны в текстовый чанк %s (то, что исполняет игра; копия — .bak). .mob перечитан.' % (', '.join(names), self.mob.name))
         if self.on_mob_changed:
             self.on_mob_changed(str(self.mob))
 

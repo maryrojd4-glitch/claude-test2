@@ -1,5 +1,5 @@
 import os, sys, pytest
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'tools'))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'app'))
 from conftest import GAME
 import mob_script_text as T
 

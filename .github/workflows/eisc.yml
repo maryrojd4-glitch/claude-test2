@@ -23,7 +23,7 @@ jobs:
           python -m zipfile -e rel/text_probe.zip tp
           python - <<'PY'
           import sys
-          sys.path.insert(0,'tools')
+          sys.path.insert(0,'app')
           import mob_script_text as T
           o,_=T.read_text(open('game_data/Maps/zone1.mob','rb').read())
           n,_=T.read_text(open('tp/Maps/zone1.mob','rb').read())
