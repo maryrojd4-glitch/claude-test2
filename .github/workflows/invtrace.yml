@@ -1,0 +1,32 @@
+name: invtrace
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: mingw
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-i686
+      - name: build
+        run: |
+          mkdir -p out
+          i686-w64-mingw32-gcc -O1 -Wall -shared -o out/ei_inv_trace.asi asi/inv_trace.c -static -lkernel32 -luser32 -Wl,--enable-stdcall-fixup
+          cat > out/README.txt <<'TXT'
+          ТРАССИРОВКА ИНВЕНТАРЯ (ничего не меняет в игре). Хуки только на редкие функции (создание окна, клик, колесо, стрелки/вкладки);
+          рисование и проверка попадания НЕ перехватываются. Поля окна читаются раз в 100 мс.
+          1. В Jamais Vu\Engine УДАЛИ (или переименуй) ei_layout_probe.asi, положи сюда ei_inv_trace.asi. Запусти игру через EIStarter.
+          2. Нажми OK в окошке, загрузи сохранение, открой инвентарь (экран «Экипировка»).
+          3. Нижний ряд: покрути колесо над ним (вверх/вниз), нажми левую и правую стрелки по краям, переключи вкладки по бокам.
+             Кликни по предмету в ряду. Если предметов мало и ряд не прокручивается - подбери в рюкзак побольше.
+          4. Выйди из игры, пришли inv_trace.log (рядом с game.exe; путь в окошке).
+          TXT
+          (cd out && zip -qr ../inv_trace.zip *)
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete inv-trace -y --cleanup-tag 2>/dev/null || true
+          gh release create inv-trace inv_trace.zip --title "Трассировка инвентаря" --notes "README внутри"
