@@ -151,12 +151,14 @@ static DWORD WINAPI worker(LPVOID p) {
         logf = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     }
     char b[200]; DWORD w;
+    { int n0 = wsprintfA(b, "START v2 pid=%u tick=%u\r\n", GetCurrentProcessId(), GetTickCount()); WriteFile(logf, b, n0, &w, NULL); }
     {
         wchar_t msg[1200], wp[MAX_PATH * 2];
         MultiByteToWideChar(CP_ACP, 0, path, -1, wp, MAX_PATH * 2);
         wsprintfW(msg, L"Плагин ei_inv_trace загружен.\nЖурнал: %s\n\nНажми OK, загрузи сохранение, открой инвентарь, прокрути рюкзак колесом и стрелками, переключи вкладки, кликни по предмету, возьми предмет мышью и положи обратно.", wp);
         MessageBoxW(NULL, msg, L"EI inv trace", MB_OK | MB_TOPMOST | MB_SETFOREGROUND);
     }
+    { int n0 = wsprintfA(b, "OK pressed, installing hooks\r\n"); WriteFile(logf, b, n0, &w, NULL); }
     Sleep(2000);
     for (int i = 0; i < NHOOK; i++) {
         BYTE* t = (BYTE*)(size_t)sites[i].addr;
