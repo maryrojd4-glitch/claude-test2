@@ -19,16 +19,16 @@ jobs:
           mkdir -p game_data /tmp/rel
           gh release download PZ-1 -p '*.zip' -D /tmp/rel
           for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d game_data; done
-          for m in steady pulse glow; do
-            mkdir -p out_$m
-            python tools/add_beam_test.py game_data out_$m $m
-            cat > out_$m/README.txt <<'TXT'
-          ТЕСТ лучей (как в загадке с зеркалами) на КОПИИ игры: Maps/zone1.mob. Подойди к развалинам около (60.6; 136.2),
-          на расстояние до 30. Лучи идут между обломками колонн: 4 звена разной ширины (1, 2, 4, -7), в углах голубое свечение.
-          glow: луч из цепочки частиц синего свечения (Portal, PortalStar, Teleport, StartTrans - по одному эффекту на звено); steady: создаются один раз и остаются; pulse: мигают (создаются/удаляются) пока герой рядом.
-          Напиши: появилось ли что-нибудь, как выглядит (молния? прямой луч?), и какое звено лучше.
+          mkdir -p out
+          python tools/add_beam_text.py game_data out
+          cat > out/README.txt <<'TXT'
+          ТЕСТ лучей между колоннами (zone1, КОПИЯ игры, начни НОВУЮ игру). Скрипты в текстовом чанке карты (как в подтверждённом тесте).
+          Подойди к развалинам у (60.6; 136.2). Что должно быть:
+            1) при старте: 4 молнии-звена между обломками колонн (ширина 1, 2, 4, 8) и голубой свет в 5 точках (BeamSteady);
+            2) пока герой ближе 40 к (66.4; 142.4): ещё один луч (60.6;136.2)->(70.5;143.9), приподнят выше, пересоздаётся каждый такт (BeamTick).
+          Напиши: видны ли лучи сразу или исчезают через секунду (тогда нужен второй вариант), как выглядят (молния/прямая), какая ширина лучше,
+          есть ли мерцание у обновляемого луча. Всё это в игре НЕ проверено.
           TXT
-            (cd out_$m && zip -qr ../beams_$m.zip .)
-          done
+          (cd out && zip -qr ../beams.zip .)
           gh release delete beam-test -y --cleanup-tag 2>/dev/null || true
-          gh release create beam-test beams_steady.zip beams_pulse.zip beams_glow.zip --title "Тест лучей" --notes "README внутри каждого архива"
+          gh release create beam-test beams.zip --title "Тест лучей (текстовый чанк)" --notes "README внутри. Начинать НОВУЮ игру."
