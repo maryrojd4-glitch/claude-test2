@@ -1,0 +1,46 @@
+name: invgrid
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: mingw
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-i686
+      - name: build
+        run: |
+          mkdir -p out
+          i686-w64-mingw32-gcc -O1 -Wall -shared -o out/ei_inv_grid.asi asi/inv_grid.c -static -lkernel32 -luser32 -Wl,--enable-stdcall-fixup
+          cat > out/ei_inv_grid.ini <<'INI'
+          [grid]
+          enabled=1
+          cols=4
+          rows=6
+          x0=8
+          y0=109
+          pitch_x=48
+          pitch_y=47
+          scale_percent=50
+          INI
+          cat > out/README.txt <<'TXT'
+          ЭТАП A: сетка рюкзака 4 x 6 (по макету) на экране «Экипировка». ЭТО ИЗМЕНЯЕТ ИГРУ (в памяти; файлы игры не трогаются).
+          Ставить в КОПИЮ: Jamais Vu\Engine\ei_inv_grid.asi и ei_inv_grid.ini рядом. Других наших .asi (inv_trace, layout_probe) в Engine быть не должно.
+          Если хоть одна проверка байтов не совпадёт, плагин ничего не меняет и пишет ABORT в inv_grid.log (рядом с game.exe).
+          Что должно быть: предметы рюкзака рисуются сеткой 4 x 6 в левой панели (поверх текста параметров - это ожидаемо, фон ещё не менялся);
+          колесо/стрелки/вкладки листают по СТРОКАМ; клик, подсказка и перетаскивание берут предмет под курсором.
+          НЕ сделано на этом этапе: подписи количества (отключены), рамки ячеек (фон), перенос параметров вниз, перенос вкладок и стрелок.
+          Масштаб значков и положение подгоняются в ei_inv_grid.ini без пересборки (scale_percent, x0, y0, pitch_x, pitch_y; x0,y0 < 128).
+          Проверь по порядку и напиши, что из этого работает: 1) игра запускается и открывается экран; 2) предметы видны сеткой; 3) наведение показывает подсказку именно того предмета;
+          4) клик/перетаскивание берёт тот предмет; 5) колесо и стрелки листают по строкам и не уходят за конец; 6) смена вкладок.
+          Если игра падает: пришли inv_grid.log и owned_exceptions.log. Удалить плагин = как раньше.
+          TXT
+          (cd out && zip -qr ../inv_grid.zip *)
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete inv-grid -y --cleanup-tag 2>/dev/null || true
+          gh release create inv-grid inv_grid.zip --title "Сетка рюкзака (этап A)" --notes "README внутри. Меняет игру, ставить в копию."

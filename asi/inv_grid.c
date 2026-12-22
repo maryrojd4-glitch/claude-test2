@@ -1,0 +1,181 @@
+/* ei_inv_grid.asi - ЭТАП A: рюкзак «Экипировка» сеткой COLS x ROWS (по макету 4 x 6) вместо одного ряда из 7 ячеек.
+ * Меняет игру! Перед установкой проверяются байты КАЖДОЙ правки; если хоть одна не совпала - не меняется ничего.
+ * Что делает (все адреса из docs/inventory-analysis.md, раздел 11):
+ *  1. область нажатия №8 (0x62052E) = прямоугольник сетки;
+ *  2. GetItemAt (0x621FA4): индекс предмета по (строка, столбец) вместо (x-50)/100;
+ *  3. предел прокрутки (0x620D96 и 0x621BCD): строк = ceil(N/COLS)-ROWS (прокрутка идёт строками);
+ *  4. отрисовка: render 0x621B50 вызывается 3 раза за кадр (по 8 предметов), 0x5ECA10 получает x,y,масштаб ячейки сетки;
+ *     подписи количества (0x5FDE20 из render) на этом этапе отключены.
+ * Настройки: ei_inv_grid.ini рядом с .asi. Журнал: inv_grid.log. Удалить плагин = игра как раньше. */
+#include <windows.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdarg.h>
+
+static int COLS = 4, ROWS = 6, X0 = 8, Y0 = 109, PX = 48, PY = 47, SCALE100 = 50;
+static HANDLE logf = INVALID_HANDLE_VALUE;
+static volatile LONG nlog = 0;
+static void lg(const char* fmt, ...) {
+    char b[400]; va_list ap; va_start(ap, fmt); int n = wvsprintfA(b, fmt, ap); va_end(ap);
+    DWORD w; if (logf != INVALID_HANDLE_VALUE && nlog < 600) { InterlockedIncrement(&nlog); WriteFile(logf, b, n, &w, NULL); }
+}
+
+BYTE *tr_render, *tr_item, *tr_text;
+volatile int g_pass = -1, g_call = 0;
+
+/* ---------- вызываются из заглушек (cdecl) ---------- */
+int __cdecl gi_idx(DWORD self, int x, int y) {
+    DWORD mode = *(DWORD*)(self + 0x150);
+    if (mode > 5) return -1;
+    float s = *(float*)(self + 0x15c + 4 * mode);
+    int base = (int)s; if (base < 0) base = 0;
+    if (x < X0 || y < Y0) return -1;
+    int col = (x - X0) / PX, row = (y - Y0) / PY;
+    if (col >= COLS || row >= ROWS) return -1;
+    return (base + row) * COLS + col;
+}
+int __cdecl clamp_rows(int n) { if (n < 0) n = 0; return (n + COLS - 1) / COLS - ROWS + 7; }   /* затем игра вычтет 7 */
+
+void __cdecl item_fix(DWORD* st) {      /* st: [0]=предмет, +0x0C=x, +0x10=y, +0x14=масштаб (float) */
+    int k = g_pass * 8 + g_call; g_call++;
+    float* fx = (float*)((BYTE*)st + 0x0c); float* fy = (float*)((BYTE*)st + 0x10); float* fs = (float*)((BYTE*)st + 0x14);
+    int col = k % COLS, row = k / COLS;
+    float ox = *fx, oy = *fy, os = *fs;
+    if (g_pass < 0 || row >= ROWS) { *fx = -3000.0f; return; }
+    *fx = (float)X0 + (float)PX * (col + 0.5f);
+    *fy = (float)Y0 + (float)PY * (row + 0.5f);
+    *fs = os * (float)SCALE100 / 100.0f;
+    lg("item k=%d cell=(%d,%d) was x=%d y=%d sc=%d -> x=%d y=%d sc=%d\r\n", k, col, row, (int)ox, (int)oy, (int)(os * 100), (int)*fx, (int)*fy, (int)(*fs * 100));
+}
+
+static void call_orig_render(DWORD self, DWORD arg) {
+    __asm__ volatile("pushl %2\n call *%1\n" : : "c"(self), "r"(tr_render), "r"(arg) : "eax", "edx", "cc", "memory");
+}
+int __cdecl render_wrap(DWORD self, DWORD arg) {
+    DWORD mode = *(DWORD*)(self + 0x150);
+    if (mode > 5) { call_orig_render(self, arg); return 1; }
+    float* slot = (float*)(self + 0x15c + 4 * mode);
+    float s = *slot; int base = (int)s; if (base < 0) base = 0;
+    int passes = (COLS * ROWS + 7) / 8;
+    for (int p = 0; p < passes; p++) {
+        *slot = (float)(base * COLS + 8 * p);
+        g_pass = p; g_call = 0;
+        call_orig_render(self, arg);
+    }
+    g_pass = -1;
+    *slot = s;
+    return 1;
+}
+
+/* ---------- заглушки ---------- */
+__attribute__((naked)) void st_render(void) {       /* thiscall, 1 аргумент, ret 4 */
+    __asm__ volatile("pushl 4(%%esp)\n pushl %%ecx\n call _render_wrap\n addl $8, %%esp\n ret $4\n" ::);
+}
+__attribute__((naked)) void st_item(void) {         /* 0x5ECA10: [esp]=ret, [esp+4]=структура */
+    __asm__ volatile(
+        "cmpl $0x621D3A, (%%esp)\n jne 1f\n"
+        "pushal\n pushl 36(%%esp)\n call _item_fix\n addl $4, %%esp\n popal\n"
+        "1: jmp *_tr_item\n" ::);
+}
+__attribute__((naked)) void st_text(void) {         /* 0x5FDE20: ret 0x18; из render подписи пропускаем */
+    __asm__ volatile(
+        "cmpl $0x621DF6, (%%esp)\n je 2f\n cmpl $0x621ED5, (%%esp)\n je 2f\n"
+        "jmp *_tr_text\n"
+        "2: xorl %%eax, %%eax\n ret $0x18\n" ::);
+}
+__attribute__((naked)) void st_gi(void) {           /* вместо 39 байт в GetItemAt, результат в eax */
+    __asm__ volatile(
+        "pushl %%ecx\n pushl %%edx\n"
+        "pushl 0x20(%%esp)\n pushl 0x20(%%esp)\n pushl %%esi\n"
+        "call _gi_idx\n addl $12, %%esp\n popl %%edx\n popl %%ecx\n ret\n" ::);
+}
+__attribute__((naked)) void st_clamp_edx(void) {    /* edx = f([esi+0x188]) */
+    __asm__ volatile("pushl %%eax\n pushl %%ecx\n pushl 0x188(%%esi)\n call _clamp_rows\n addl $4, %%esp\n movl %%eax, %%edx\n popl %%ecx\n popl %%eax\n ret\n" ::);
+}
+__attribute__((naked)) void st_clamp_eax(void) {    /* eax = f([esi+0x1A0]); ecx, edx сохраняются */
+    __asm__ volatile("pushl %%ecx\n pushl %%edx\n pushl 0x1a0(%%esi)\n call _clamp_rows\n addl $4, %%esp\n popl %%edx\n popl %%ecx\n ret\n" ::);
+}
+
+/* ---------- установка ---------- */
+typedef struct { DWORD addr; int len; BYTE orig[40]; } Chk;
+static const BYTE b_region[20] = {0x8b,0x86,0x80,0x01,0x00,0x00,0x8b,0xce,0x8d,0x50,0x64,0x52,0x68,0xee,0x02,0x00,0x00,0x50,0x6a,0x32};
+static const BYTE b_gi[39] = {0x8b,0x54,0x24,0x10,0x8b,0x8e,0x50,0x01,0x00,0x00,0x83,0xc2,0xce,0x89,0x54,0x24,0x18,0xdb,0x44,0x24,0x18,0xd8,0x0d,0x9c,0xd0,0x73,0x00,0xd8,0x84,0x8e,0x5c,0x01,0x00,0x00,0xe8,0x71,0x65,0x0c,0x00};
+static const BYTE b_cl1[6] = {0x8b,0x96,0x88,0x01,0x00,0x00};
+static const BYTE b_cl2[6] = {0x8b,0x86,0xa0,0x01,0x00,0x00};
+static const BYTE b_render[7] = {0x6a,0xff,0x68,0x58,0xca,0x72,0x00};
+static const BYTE b_item[5] = {0x55,0x8b,0xec,0x6a,0xff};
+static const BYTE b_text[6] = {0x83,0xec,0x38,0x57,0x8b,0xf9};
+
+static int same(DWORD a, const BYTE* b, int n) { return !IsBadReadPtr((void*)(size_t)a, n) && memcmp((void*)(size_t)a, b, n) == 0; }
+static void put(DWORD a, const BYTE* b, int n) {
+    DWORD old; VirtualProtect((void*)(size_t)a, n, PAGE_EXECUTE_READWRITE, &old);
+    memcpy((void*)(size_t)a, b, n);
+    VirtualProtect((void*)(size_t)a, n, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), (void*)(size_t)a, n);
+}
+static void jmp5(BYTE* d, DWORD from, void* to) { d[0] = 0xE9; *(DWORD*)(d + 1) = (DWORD)to - (from + 5); }
+static void call5(BYTE* d, DWORD from, void* to) { d[0] = 0xE8; *(DWORD*)(d + 1) = (DWORD)to - (from + 5); }
+static BYTE* make_tramp(DWORD addr, int len) {
+    BYTE* t = (BYTE*)VirtualAlloc(NULL, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    memcpy(t, (void*)(size_t)addr, len);
+    jmp5(t + len, (DWORD)(t + len), (void*)(size_t)(addr + len));
+    return t;
+}
+
+static DWORD WINAPI worker(LPVOID p) {
+    HMODULE self = (HMODULE)p;
+    char path[MAX_PATH], ini[MAX_PATH];
+    GetModuleFileNameA(self, path, MAX_PATH);
+    char* sl = strrchr(path, '\\'); if (sl) *(sl + 1) = 0;
+    lstrcpyA(ini, path); lstrcatA(ini, "ei_inv_grid.ini");
+    char lp[MAX_PATH]; lstrcpyA(lp, path); lstrcatA(lp, "inv_grid.log");
+    logf = CreateFileA(lp, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    lg("START inv_grid v1 pid=%u\r\n", GetCurrentProcessId());
+    COLS = GetPrivateProfileIntA("grid", "cols", COLS, ini); ROWS = GetPrivateProfileIntA("grid", "rows", ROWS, ini);
+    X0 = GetPrivateProfileIntA("grid", "x0", X0, ini); Y0 = GetPrivateProfileIntA("grid", "y0", Y0, ini);
+    PX = GetPrivateProfileIntA("grid", "pitch_x", PX, ini); PY = GetPrivateProfileIntA("grid", "pitch_y", PY, ini);
+    SCALE100 = GetPrivateProfileIntA("grid", "scale_percent", SCALE100, ini);
+    if (GetPrivateProfileIntA("grid", "enabled", 1, ini) == 0) { lg("disabled by ini\r\n"); return 0; }
+    if (COLS < 1 || ROWS < 1 || COLS > 12 || ROWS > 12 || PX < 8 || PY < 8) { lg("bad ini values\r\n"); return 0; }
+    lg("grid %dx%d x0=%d y0=%d pitch=%d,%d scale=%d%%\r\n", COLS, ROWS, X0, Y0, PX, PY, SCALE100);
+    Sleep(3000);
+    /* проверка ВСЕХ мест до первой правки */
+    struct { const char* n; DWORD a; const BYTE* b; int l; } chk[] = {
+        {"region8", 0x62052e, b_region, 20}, {"getitem", 0x621fa4, b_gi, 39}, {"clamp1", 0x620d96, b_cl1, 6}, {"clamp2", 0x621bcd, b_cl2, 6},
+        {"render", 0x621b50, b_render, 7}, {"item", 0x5eca10, b_item, 5}, {"text", 0x5fde20, b_text, 6}};
+    for (int i = 0; i < 7; i++) if (!same(chk[i].a, chk[i].b, chk[i].l)) { lg("ABORT: bytes differ at %s (%08x), nothing changed\r\n", chk[i].n, chk[i].a); return 0; }
+    lg("all byte checks OK\r\n");
+    tr_render = make_tramp(0x621b50, 7); tr_item = make_tramp(0x5eca10, 5); tr_text = make_tramp(0x5fde20, 6);
+    BYTE buf[40];
+    /* 1. область 8: mov ecx,esi; push y2; push x2; push y1; push x1 */
+    memset(buf, 0x90, 20);
+    int x2 = X0 + COLS * PX, y2 = Y0 + ROWS * PY, n = 0;
+    if (X0 >= 128 || Y0 >= 128) { lg("ABORT: x0,y0 must be < 128\r\n"); return 0; }
+    buf[n++] = 0x8b; buf[n++] = 0xce;                                    /* mov ecx,esi */
+    buf[n++] = 0x68; *(DWORD*)(buf + n) = y2; n += 4;                    /* push y2 */
+    buf[n++] = 0x68; *(DWORD*)(buf + n) = x2; n += 4;                    /* push x2 */
+    buf[n++] = 0x6a; buf[n++] = (BYTE)Y0;                                /* push y1 */
+    buf[n++] = 0x6a; buf[n++] = (BYTE)X0;                                /* push x1 */
+    put(0x62052e, buf, 20);
+    /* 2. GetItemAt */
+    memset(buf, 0x90, 39); call5(buf, 0x621fa4, (void*)st_gi); put(0x621fa4, buf, 39);
+    /* 3. пределы прокрутки */
+    memset(buf, 0x90, 6); call5(buf, 0x620d96, (void*)st_clamp_edx); put(0x620d96, buf, 6);
+    memset(buf, 0x90, 6); call5(buf, 0x621bcd, (void*)st_clamp_eax); put(0x621bcd, buf, 6);
+    /* 4. хуки */
+    memset(buf, 0x90, 7); jmp5(buf, 0x621b50, (void*)st_render); put(0x621b50, buf, 7);
+    memset(buf, 0x90, 5); jmp5(buf, 0x5eca10, (void*)st_item); put(0x5eca10, buf, 5);
+    memset(buf, 0x90, 6); jmp5(buf, 0x5fde20, (void*)st_text); put(0x5fde20, buf, 6);
+    lg("PATCHES INSTALLED\r\n");
+    return 0;
+}
+
+BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r) {
+    if (reason == DLL_PROCESS_ATTACH) {
+        HMODULE pin;
+        GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCSTR)DllMain, &pin);
+        DisableThreadLibraryCalls(h);
+        CreateThread(NULL, 0, worker, (LPVOID)h, 0, NULL);
+    }
+    return TRUE;
+}
