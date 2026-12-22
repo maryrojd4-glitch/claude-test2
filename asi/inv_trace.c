@@ -7,15 +7,18 @@
 #include <stdio.h>
 #include <string.h>
 
-#define NHOOK 4
+#define NHOOK 5
 typedef struct { DWORD addr; BYTE len; BYTE bytes[8]; const char* name; } Site;
 static const Site sites[NHOOK] = {
     {0x620380, 5, {0x51,0x8a,0x44,0x24,0x08}, "set_layout"},   /* this=окно, arg1=флаг раскладки */
-    {0x5ee310, 5, {0x56,0x8d,0x54,0x24,0x0c}, "click"},         /* this=подобъект(+0x94), arg1,arg2=x,y */
+    {0x6212a0, 5, {0x8b,0x44,0x24,0x04,0x53}, "mousedown"},     /* обработчик нажатия окна: this=окно+0x94 */
     {0x6210f0, 5, {0x8b,0x44,0x24,0x10,0x56}, "wheel"},         /* колесо мыши */
     {0x620e10, 5, {0x8b,0x44,0x24,0x0c,0x53}, "btn_down"},      /* нажатие: стрелки/вкладки */
+    {0x621f30, 5, {0x53,0x56,0x8b,0xf1,0x57}, "getitem"},       /* GetItemAt(x,y,out): this=окно; логируется ещё и результат */
 };
 BYTE* tramp[NHOOK];
+extern DWORD gi_ret, gi_out;
+void gi_thunk(void);
 static HANDLE logf = INVALID_HANDLE_VALUE;
 static volatile LONG total = 0;
 static DWORD objs[8]; static volatile int nobj = 0;
@@ -28,10 +31,46 @@ void __cdecl probe_log(int id, DWORD self, DWORD* sp) {
         int i; for (i = 0; i < nobj; i++) if (objs[i] == self) break;
         if (i == nobj && nobj < 8) { objs[nobj] = self; nobj++; }
     }
+    static int ngi = 0;
+    if (id == 4 && ++ngi > 3000) return;
     int n = wsprintfA(buf, "%u %s this=%08x ret=%08x args: %08x %08x %08x %08x\r\n",
         GetTickCount(), sites[id].name, self, sp[0], sp[1], sp[2], sp[3], sp[4]);
     wr(buf, n);
+    if (id == 3 && !IsBadReadPtr((void*)(size_t)(self + 0xb4), 8)) {      /* владелец окна: this+0xB8, метод vtbl[0xA8] получает предмет */
+        DWORD owner = *(DWORD*)(self + 0xb8), arg = *(DWORD*)(self + 0xb4);
+        if (owner && !IsBadReadPtr((void*)(size_t)owner, 4)) {
+            DWORD vt = *(DWORD*)owner;
+            if (!IsBadReadPtr((void*)(size_t)(vt + 0xa0), 0x20)) {
+                DWORD a8 = *(DWORD*)(vt + 0xa8), b0 = *(DWORD*)(vt + 0xb0);
+                n = wsprintfA(buf, "   owner=%08x ctx(+b4)=%08x vtbl=%08x A8=%08x B0=%08x A4=%08x AC=%08x\r\n",
+                    owner, arg, vt, a8, b0, *(DWORD*)(vt + 0xa4), *(DWORD*)(vt + 0xac));
+                wr(buf, n);
+                DWORD fs[2] = {a8, b0};
+                for (int k = 0; k < 2; k++) if (!IsBadReadPtr((void*)(size_t)fs[k], 32)) {
+                    BYTE* q = (BYTE*)(size_t)fs[k];
+                    n = wsprintfA(buf, "   fn%08x:", fs[k]);
+                    for (int j = 0; j < 32; j++) n += wsprintfA(buf + n, " %02x", q[j]);
+                    n += wsprintfA(buf + n, "\r\n"); wr(buf, n);
+                }
+            }
+        }
+    }
 }
+
+DWORD gi_ret;
+void __cdecl probe_ret(DWORD eax, DWORD out) {
+    char buf[300]; int n;
+    static int ngi2 = 0;
+    if (++ngi2 > 3000) return;
+    DWORD outv = (out && !IsBadReadPtr((void*)(size_t)out, 4)) ? *(DWORD*)(size_t)out : 0xdeadbeef;
+    n = wsprintfA(buf, "%u getitem -> item=%08x out=%08x", GetTickCount(), eax, outv);
+    if (eax && !IsBadReadPtr((void*)(size_t)eax, 32)) {
+        DWORD* d = (DWORD*)(size_t)eax;
+        n += wsprintfA(buf + n, " item: %08x %08x %08x %08x %08x %08x %08x %08x", d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]);
+    }
+    n += wsprintfA(buf + n, "\r\n"); wr(buf, n);
+}
+DWORD gi_out;
 
 #define STUB(N) \
     __attribute__((naked)) static void stub##N(void) { \
@@ -43,7 +82,28 @@ void __cdecl probe_log(int id, DWORD self, DWORD* sp) {
             "popfl\n popal\n" \
             "jmp *_tramp+" #N "*4\n" ::); }
 STUB(0) STUB(1) STUB(2) STUB(3)
-static void (*stubs[NHOOK])(void) = {stub0,stub1,stub2,stub3};
+/* getitem: как STUB, но подменяет адрес возврата, чтобы записать результат (eax) и *out (одноптточный UI-поток, без реентрантности) */
+__attribute__((naked)) static void stub4(void) {
+    __asm__ volatile(
+        "pushal\n pushfl\n"
+        "movl 48(%%esp), %%eax\n movl %%eax, _gi_out\n"      /* arg3=out: ret на 36, x 40, y 44, out 48 */
+        "leal 36(%%esp), %%eax\n"
+        "pushl %%eax\n pushl %%ecx\n pushl $4\n"
+        "call _probe_log\n addl $12, %%esp\n"
+        "popfl\n popal\n"
+        "popl _gi_ret\n"
+        "pushl $_gi_thunk\n"
+        "jmp *_tramp+16\n" ::);
+}
+__attribute__((naked)) void gi_thunk(void) {
+    __asm__ volatile(
+        "pushal\n pushfl\n"
+        "pushl _gi_out\n pushl %%eax\n"
+        "call _probe_ret\n addl $8, %%esp\n"
+        "popfl\n popal\n"
+        "pushl _gi_ret\n ret\n" ::);
+}
+static void (*stubs[NHOOK])(void) = {stub0,stub1,stub2,stub3,stub4};
 
 /* снимок полей окна: вкладка, 6 смещений прокрутки, ожидаемая прокрутка, скорость, размер на момент обновления, размер списка, y-база, масштаб */
 typedef struct { DWORD mode; DWORD sc[6]; DWORD pend, vel, cnt188, data, size, y, scale, filter, srcptr; } Snap;
@@ -94,7 +154,7 @@ static DWORD WINAPI worker(LPVOID p) {
     {
         wchar_t msg[1200], wp[MAX_PATH * 2];
         MultiByteToWideChar(CP_ACP, 0, path, -1, wp, MAX_PATH * 2);
-        wsprintfW(msg, L"Плагин ei_inv_trace загружен.\nЖурнал: %s\n\nНажми OK, загрузи сохранение, открой инвентарь, прокрути рюкзак колесом и стрелками, переключи вкладки, кликни по предмету.", wp);
+        wsprintfW(msg, L"Плагин ei_inv_trace загружен.\nЖурнал: %s\n\nНажми OK, загрузи сохранение, открой инвентарь, прокрути рюкзак колесом и стрелками, переключи вкладки, кликни по предмету, возьми предмет мышью и положи обратно.", wp);
         MessageBoxW(NULL, msg, L"EI inv trace", MB_OK | MB_TOPMOST | MB_SETFOREGROUND);
     }
     Sleep(2000);
