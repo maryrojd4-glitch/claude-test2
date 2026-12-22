@@ -38,6 +38,8 @@ int __cdecl clamp_rows(int n) { if (n < 0) n = 0; return (n + COLS - 1) / COLS -
 
 void __cdecl item_fix(DWORD* st) {      /* st: [0]=предмет, +0x0C=x, +0x10=y, +0x14=масштаб (float) */
     int k = g_pass * 8 + g_call; g_call++;
+    if (IsBadReadPtr(st, 0x20) || IsBadWritePtr(st, 0x20)) { lg("item_fix: bad struct %08x\r\n", (DWORD)st); return; }
+    if (g_pass < 0) return;
     float* fx = (float*)((BYTE*)st + 0x0c); float* fy = (float*)((BYTE*)st + 0x10); float* fs = (float*)((BYTE*)st + 0x14);
     int col = k % COLS, row = k / COLS;
     float ox = *fx, oy = *fy, os = *fs;
@@ -71,10 +73,10 @@ int __cdecl render_wrap(DWORD self, DWORD arg) {
 __attribute__((naked)) void st_render(void) {       /* thiscall, 1 аргумент, ret 4 */
     __asm__ volatile("pushl 4(%%esp)\n pushl %%ecx\n call _render_wrap\n addl $8, %%esp\n ret $4\n" ::);
 }
-__attribute__((naked)) void st_item(void) {         /* 0x5ECA10: [esp]=ret, [esp+4]=структура */
+__attribute__((naked)) void st_item(void) {         /* 0x5ECA10: [esp]=ret, [esp+4]=1-й арг (из render), [esp+8]=указатель на структуру (ebp+0xc в функции) */
     __asm__ volatile(
         "cmpl $0x621D3A, (%%esp)\n jne 1f\n"
-        "pushal\n pushl 36(%%esp)\n call _item_fix\n addl $4, %%esp\n popal\n"
+        "pushal\n pushl 40(%%esp)\n call _item_fix\n addl $4, %%esp\n popal\n"
         "1: jmp *_tr_item\n" ::);
 }
 __attribute__((naked)) void st_text(void) {         /* 0x5FDE20: ret 0x18; из render подписи пропускаем */
