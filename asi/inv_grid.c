@@ -50,6 +50,27 @@ void __cdecl item_fix(DWORD* st) {      /* st: [0]=предмет, +4=x, +8=y, +
     lg("item k=%d cell=(%d,%d) was x=%d y=%d sc=%d/100 -> x=%d y=%d sc=%d/100 w=%d ctx=%d\r\n", k, col, row, (int)ox, (int)oy, (int)(os * 100), (int)*fx, (int)*fy, (int)(*fs * 100), (int)*(float*)((BYTE*)st + 0x10), (int)st[5]);
 }
 
+/* thiscall-вызов оригинала: ecx=self, 1 аргумент в стеке (ret 4 у оригинала). Оригинал портит ecx/eax/edx (в прошлой версии из-за
+ * необъявленного изменения ecx второй проход получал ecx=адрес стека -> падение 0x621B74) */
+__attribute__((naked)) void call_orig_render(DWORD self, DWORD arg) {
+    __asm__ volatile("movl 4(%%esp), %%ecx\n pushl 8(%%esp)\n call *_tr_render\n ret\n" ::);
+}
+int __cdecl render_wrap(DWORD self, DWORD arg) {
+    DWORD mode = *(DWORD*)(self + 0x150);
+    if (mode > 5) { call_orig_render(self, arg); return 1; }
+    float* slot = (float*)(self + 0x15c + 4 * mode);
+    float s = *slot; int base = (int)s; if (base < 0) base = 0;
+    int passes = (COLS * ROWS + 7) / 8;
+    for (int p = 0; p < passes; p++) {
+        *slot = (float)(base * COLS + 8 * p);
+        g_pass = p; g_call = 0;
+        call_orig_render(self, arg);
+    }
+    g_pass = -1;
+    *slot = s;
+    return 1;
+}
+
 /* ---------- заглушки ---------- */
 __attribute__((naked)) void st_render(void) {       /* thiscall, 1 аргумент, ret 4 */
     __asm__ volatile("pushl 4(%%esp)\n pushl %%ecx\n call _render_wrap\n addl $8, %%esp\n ret $4\n" ::);
