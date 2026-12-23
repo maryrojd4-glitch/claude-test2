@@ -20,8 +20,10 @@ static void lg(const char* fmt, ...) {
     DWORD w; if (logf != INVALID_HANDLE_VALUE && nlog < 600) { InterlockedIncrement(&nlog); WriteFile(logf, b, n, &w, NULL); }
 }
 
-BYTE *tr_render, *tr_item, *tr_text;
+BYTE *tr_render, *tr_item, *tr_text, *tr_quad, *tr_inside;
 volatile int g_pass = -1, g_call = 0;
+volatile DWORD g_win = 0;
+static float g_cx = 0, g_cy = 0, g_f = 1;
 
 /* ---------- вызываются из заглушек (cdecl) ---------- */
 int __cdecl gi_idx(DWORD self, int x, int y) {
@@ -43,11 +45,13 @@ void __cdecl item_fix(DWORD* st) {      /* st: [0]=предмет, +4=x, +8=y, +
     float* fx = (float*)((BYTE*)st + 0x04); float* fy = (float*)((BYTE*)st + 0x08); float* fs = (float*)((BYTE*)st + 0x0c);
     int col = k % COLS, row = k / COLS;
     float ox = *fx, oy = *fy, os = *fs;
-    if (row >= ROWS) { *fx = -3000.0f; return; }
+    if (row >= ROWS) { *fx = -3000.0f; g_cx = -3000.0f; g_cy = *fy; g_f = 1.0f; return; }
     *fx = (float)X0 + (float)PX * (col + 0.5f);
     *fy = (float)Y0 + (float)PY * (row + 0.5f);
-    *fs = os * (float)SCALE100 / 100.0f;
-    lg("item k=%d cell=(%d,%d) was x=%d y=%d sc=%d/100 -> x=%d y=%d sc=%d/100 w=%d ctx=%d\r\n", k, col, row, (int)ox, (int)oy, (int)(os * 100), (int)*fx, (int)*fy, (int)(*fs * 100), (int)*(float*)((BYTE*)st + 0x10), (int)st[5]);
+    (void)fs; g_f = (float)SCALE100 / 100.0f;
+    *(float*)((BYTE*)st + 0x10) = 100.0f * g_f;   /* размер: модель масштабируется size*z, z не трогаем */
+    g_cx = *fx; g_cy = *fy;
+    lg("item k=%d cell=(%d,%d) was x=%d y=%d sc=%d/100 -> x=%d y=%d sc=%d/100 w=%d ctx=%d\r\n", k, col, row, (int)ox, (int)oy, (int)(os * 100), (int)*fx, (int)*fy, (int)(g_f * 100), (int)*(float*)((BYTE*)st + 0x10), (int)st[5]);
 }
 
 /* thiscall-вызов оригинала: ecx=self, 1 аргумент в стеке (ret 4 у оригинала). Оригинал портит ecx/eax/edx (в прошлой версии из-за
@@ -56,6 +60,7 @@ __attribute__((naked)) void call_orig_render(DWORD self, DWORD arg) {
     __asm__ volatile("movl 4(%%esp), %%ecx\n pushl 8(%%esp)\n call *_tr_render\n ret\n" ::);
 }
 int __cdecl render_wrap(DWORD self, DWORD arg) {
+    g_win = self;
     DWORD mode = *(DWORD*)(self + 0x150);
     if (mode > 5) { call_orig_render(self, arg); return 1; }
     float* slot = (float*)(self + 0x15c + 4 * mode);
@@ -71,7 +76,39 @@ int __cdecl render_wrap(DWORD self, DWORD arg) {
     return 1;
 }
 
+/* плоские квадраты предмета 0x5E70E0 (из 0x5ED1D0 и 0x5ED6BC): аргументы [1]=z,[2]=100,[3..6]=x1,y1,x2,y2 в экранных координатах,
+ * фиксированные +-35 -> масштабируем вокруг центра предмета (g_cx,g_cy) */
+void __cdecl quad_fix(DWORD* sp) {
+    if (g_pass < 0) return;
+    if (sp[0] != 0x5ED1D5 && sp[0] != 0x5ED6C1) return;
+    float* q = (float*)(sp + 3);
+    q[0] = g_cx + (q[0] - g_cx) * g_f; q[2] = g_cx + (q[2] - g_cx) * g_f;
+    q[1] = g_cy + (q[1] - g_cy) * g_f; q[3] = g_cy + (q[3] - g_cy) * g_f;
+}
+typedef void (__fastcall *cvt_t)(void* ecx, void* edx, POINT* p);
+int __cdecl inside_grid(DWORD self, int x, int y) {
+    if (!g_win || self != g_win || IsBadReadPtr((void*)(size_t)self, 0x200)) return 0;
+    if (*(DWORD*)(self + 0xE8) == 0) return 0;
+    DWORD tf = *(DWORD*)(self + 0x98); if (!tf) return 0;
+    POINT p; p.x = x; p.y = y;
+    ((cvt_t)(size_t)0x5F7E00)((void*)(size_t)tf, 0, &p);
+    return p.x >= X0 && p.x < X0 + COLS * PX && p.y >= Y0 && p.y < Y0 + ROWS * PY;
+}
+
 /* ---------- заглушки ---------- */
+__attribute__((naked)) void st_quad(void) {          /* 0x5E70E0 thiscall, ret 0x28 */
+    __asm__ volatile(
+        "pushal\n leal 32(%%esp), %%eax\n pushl %%eax\n call _quad_fix\n addl $4, %%esp\n popal\n"
+        "jmp *_tr_quad\n" ::);
+}
+__attribute__((naked)) void st_inside(void) {        /* 0x5FFD30 fastcall(self,_,POINT) ret 8 */
+    __asm__ volatile(
+        "cmpl %%ecx, _g_win\n jne 1f\n"
+        "pushl %%ecx\n pushl %%edx\n pushl 16(%%esp)\n pushl 16(%%esp)\n pushl %%ecx\n"
+        "call _inside_grid\n addl $12, %%esp\n popl %%edx\n popl %%ecx\n"
+        "testl %%eax, %%eax\n jz 1f\n movl $1, %%eax\n ret $8\n"
+        "1: jmp *_tr_inside\n" ::);
+}
 __attribute__((naked)) void st_render(void) {       /* thiscall, 1 аргумент, ret 4 */
     __asm__ volatile("pushl 4(%%esp)\n pushl %%ecx\n call _render_wrap\n addl $8, %%esp\n ret $4\n" ::);
 }
@@ -108,6 +145,8 @@ static const BYTE b_cl1[6] = {0x8b,0x96,0x88,0x01,0x00,0x00};
 static const BYTE b_cl2[6] = {0x8b,0x86,0xa0,0x01,0x00,0x00};
 static const BYTE b_render[7] = {0x6a,0xff,0x68,0x58,0xca,0x72,0x00};
 static const BYTE b_item[5] = {0x55,0x8b,0xec,0x6a,0xff};
+static const BYTE b_quad[6] = {0x83,0xec,0x10,0x53,0x8b,0xd9};
+static const BYTE b_inside[7] = {0x83,0xec,0x08,0x8b,0x44,0x24,0x0c};
 static const BYTE b_text[6] = {0x83,0xec,0x38,0x57,0x8b,0xf9};
 
 static int same(DWORD a, const BYTE* b, int n) { return !IsBadReadPtr((void*)(size_t)a, n) && memcmp((void*)(size_t)a, b, n) == 0; }
@@ -134,7 +173,7 @@ static DWORD WINAPI worker(LPVOID p) {
     lstrcpyA(ini, path); lstrcatA(ini, "ei_inv_grid.ini");
     char lp[MAX_PATH]; lstrcpyA(lp, path); lstrcatA(lp, "inv_grid.log");
     logf = CreateFileA(lp, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    lg("START inv_grid v1 pid=%u\r\n", GetCurrentProcessId());
+    lg("START inv_grid v3 pid=%u\r\n", GetCurrentProcessId());
     COLS = GetPrivateProfileIntA("grid", "cols", COLS, ini); ROWS = GetPrivateProfileIntA("grid", "rows", ROWS, ini);
     X0 = GetPrivateProfileIntA("grid", "x0", X0, ini); Y0 = GetPrivateProfileIntA("grid", "y0", Y0, ini);
     PX = GetPrivateProfileIntA("grid", "pitch_x", PX, ini); PY = GetPrivateProfileIntA("grid", "pitch_y", PY, ini);
@@ -146,10 +185,11 @@ static DWORD WINAPI worker(LPVOID p) {
     /* проверка ВСЕХ мест до первой правки */
     struct { const char* n; DWORD a; const BYTE* b; int l; } chk[] = {
         {"region8", 0x62052e, b_region, 20}, {"getitem", 0x621fa4, b_gi, 39}, {"clamp1", 0x620d96, b_cl1, 6}, {"clamp2", 0x621bcd, b_cl2, 6},
-        {"render", 0x621b50, b_render, 7}, {"item", 0x5eca10, b_item, 5}, {"text", 0x5fde20, b_text, 6}};
-    for (int i = 0; i < 7; i++) if (!same(chk[i].a, chk[i].b, chk[i].l)) { lg("ABORT: bytes differ at %s (%08x), nothing changed\r\n", chk[i].n, chk[i].a); return 0; }
+        {"render", 0x621b50, b_render, 7}, {"item", 0x5eca10, b_item, 5}, {"text", 0x5fde20, b_text, 6}, {"quad", 0x5e70e0, b_quad, 6}, {"inside", 0x5ffd30, b_inside, 7}};
+    for (int i = 0; i < 9; i++) if (!same(chk[i].a, chk[i].b, chk[i].l)) { lg("ABORT: bytes differ at %s (%08x), nothing changed\r\n", chk[i].n, chk[i].a); return 0; }
     lg("all byte checks OK\r\n");
     tr_render = make_tramp(0x621b50, 7); tr_item = make_tramp(0x5eca10, 5); tr_text = make_tramp(0x5fde20, 6);
+    tr_quad = make_tramp(0x5e70e0, 6); tr_inside = make_tramp(0x5ffd30, 7);
     BYTE buf[40];
     /* 1. область 8: mov ecx,esi; push y2; push x2; push y1; push x1 */
     memset(buf, 0x90, 20);
@@ -170,6 +210,8 @@ static DWORD WINAPI worker(LPVOID p) {
     memset(buf, 0x90, 7); jmp5(buf, 0x621b50, (void*)st_render); put(0x621b50, buf, 7);
     memset(buf, 0x90, 5); jmp5(buf, 0x5eca10, (void*)st_item); put(0x5eca10, buf, 5);
     memset(buf, 0x90, 6); jmp5(buf, 0x5fde20, (void*)st_text); put(0x5fde20, buf, 6);
+    memset(buf, 0x90, 6); jmp5(buf, 0x5e70e0, (void*)st_quad); put(0x5e70e0, buf, 6);
+    memset(buf, 0x90, 7); jmp5(buf, 0x5ffd30, (void*)st_inside); put(0x5ffd30, buf, 7);
     lg("PATCHES INSTALLED\r\n");
     return 0;
 }
