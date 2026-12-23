@@ -36,37 +36,18 @@ int __cdecl gi_idx(DWORD self, int x, int y) {
 }
 int __cdecl clamp_rows(int n) { if (n < 0) n = 0; return (n + COLS - 1) / COLS - ROWS + 7; }   /* затем игра вычтет 7 */
 
-void __cdecl item_fix(DWORD* st) {      /* st: [0]=предмет, +0x0C=x, +0x10=y, +0x14=масштаб (float) */
+void __cdecl item_fix(DWORD* st) {      /* st: [0]=предмет, +4=x, +8=y, +0x0C=масштаб (float), +0x10=100.0, +0x14=ctx (не трогать) */
     int k = g_pass * 8 + g_call; g_call++;
     if (IsBadReadPtr(st, 0x20) || IsBadWritePtr(st, 0x20)) { lg("item_fix: bad struct %08x\r\n", (DWORD)st); return; }
     if (g_pass < 0) return;
-    float* fx = (float*)((BYTE*)st + 0x0c); float* fy = (float*)((BYTE*)st + 0x10); float* fs = (float*)((BYTE*)st + 0x14);
+    float* fx = (float*)((BYTE*)st + 0x04); float* fy = (float*)((BYTE*)st + 0x08); float* fs = (float*)((BYTE*)st + 0x0c);
     int col = k % COLS, row = k / COLS;
     float ox = *fx, oy = *fy, os = *fs;
-    if (g_pass < 0 || row >= ROWS) { *fx = -3000.0f; return; }
+    if (row >= ROWS) { *fx = -3000.0f; return; }
     *fx = (float)X0 + (float)PX * (col + 0.5f);
     *fy = (float)Y0 + (float)PY * (row + 0.5f);
     *fs = os * (float)SCALE100 / 100.0f;
-    lg("item k=%d cell=(%d,%d) was x=%d y=%d sc=%d -> x=%d y=%d sc=%d\r\n", k, col, row, (int)ox, (int)oy, (int)(os * 100), (int)*fx, (int)*fy, (int)(*fs * 100));
-}
-
-static void call_orig_render(DWORD self, DWORD arg) {
-    __asm__ volatile("pushl %2\n call *%1\n" : : "c"(self), "r"(tr_render), "r"(arg) : "eax", "edx", "cc", "memory");
-}
-int __cdecl render_wrap(DWORD self, DWORD arg) {
-    DWORD mode = *(DWORD*)(self + 0x150);
-    if (mode > 5) { call_orig_render(self, arg); return 1; }
-    float* slot = (float*)(self + 0x15c + 4 * mode);
-    float s = *slot; int base = (int)s; if (base < 0) base = 0;
-    int passes = (COLS * ROWS + 7) / 8;
-    for (int p = 0; p < passes; p++) {
-        *slot = (float)(base * COLS + 8 * p);
-        g_pass = p; g_call = 0;
-        call_orig_render(self, arg);
-    }
-    g_pass = -1;
-    *slot = s;
-    return 1;
+    lg("item k=%d cell=(%d,%d) was x=%d y=%d sc=%d/100 -> x=%d y=%d sc=%d/100 w=%d ctx=%d\r\n", k, col, row, (int)ox, (int)oy, (int)(os * 100), (int)*fx, (int)*fy, (int)(*fs * 100), (int)*(float*)((BYTE*)st + 0x10), (int)st[5]);
 }
 
 /* ---------- заглушки ---------- */
