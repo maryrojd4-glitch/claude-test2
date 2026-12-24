@@ -1,0 +1,77 @@
+name: get-game-files
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  get:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Take game.exe, database.res and figures.res from release PZ-1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p /tmp/rel /tmp/game /tmp/exe /tmp/fig
+
+          gh release download PZ-1 -R "$GITHUB_REPOSITORY" -p '*.zip' -D /tmp/rel
+
+          shopt -s nullglob
+          archives=(/tmp/rel/*.zip)
+          if (( ${#archives[@]} == 0 )); then
+            echo "::error::В релизе PZ-1 не найдено ZIP-архивов"
+            exit 1
+          fi
+
+          for z in "${archives[@]}"; do
+            echo "Распаковываю: $z"
+            code=0
+            unzip -q -o "$z" -d /tmp/game || code=$?
+            if (( code > 1 )); then
+              echo "::error::Ошибка распаковки $z (код $code)"
+              exit "$code"
+            fi
+          done
+
+          take() {
+            local name="$1"
+            local destination="$2"
+            local file
+
+            echo "Найдено для $name:"
+            find /tmp/game -type f -iname "$name" -printf '%s байт  %p\n'
+
+            file="$(find /tmp/game -type f -iname "$name" -printf '%d\t%p\n' | sort -n | head -n 1 | cut -f2-)"
+            if [[ -z "$file" ]]; then
+              echo "::error::В релизе нет файла $name"
+              exit 1
+            fi
+
+            cp "$file" "$destination/$name"
+            echo "Скопирован: $file"
+          }
+
+          take game.exe /tmp/exe
+          take database.res /tmp/exe
+          take figures.res /tmp/fig
+
+          echo "SHA-256:"
+          sha256sum /tmp/exe/* /tmp/fig/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe_and_database
+          path: /tmp/exe
+          retention-days: 1
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: figures
+          path: /tmp/fig
+          retention-days: 1
+          if-no-files-found: error
