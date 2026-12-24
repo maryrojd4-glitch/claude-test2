@@ -144,6 +144,8 @@ jobs:
                   database = read_res(f.read())
               keep = {n: d for n, d in figures.items() if n.startswith(PREFIXES)}
               keep.update({n: d for n, d in database.items() if n.startswith(PREFIXES)})
+          if not keep:
+              raise RuntimeError('В figures.res и database.res не найдены ресурсы unmoli*/unhuma*')
               report = []
               for n in sorted(keep):
                   try:
