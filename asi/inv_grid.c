@@ -20,7 +20,7 @@ static void lg(const char* fmt, ...) {
     DWORD w; if (logf != INVALID_HANDLE_VALUE && nlog < 3000) { InterlockedIncrement(&nlog); WriteFile(logf, b, n, &w, NULL); }
 }
 
-BYTE *tr_render, *tr_item, *tr_text, *tr_quad, *tr_inside, *tr_blit, *tr_wheel;
+BYTE *tr_render, *tr_item, *tr_text, *tr_quad, *tr_inside, *tr_blit, *tr_wheel, *tr_bdraw;
 volatile int g_pass = -1, g_call = 0;
 volatile DWORD g_win = 0;
 static float g_cx = 0, g_cy = 0, g_f = 1;
@@ -90,10 +90,10 @@ static int first_time(DWORD key) {          /* журнал: каждая уни
 }
 void __cdecl quad_fix(DWORD* sp) {
     if (g_pass < 0) {
-        if (0 && !IsBadReadPtr(sp, 0x20)) {       /* проба: все плоские квадраты вне сетки (для переноса блока параметров) */
+        if (((sp[0] >= 0x622000 && sp[0] < 0x626400) || (sp[0] >= 0x5ee000 && sp[0] < 0x5ef000)) && !IsBadReadPtr(sp, 0x30)) {       /* проба: все плоские квадраты вне сетки (для переноса блока параметров) */
             float* q = (float*)(sp + 3);
             DWORD key = sp[0] * 31u + (DWORD)(int)q[0] * 7u + (DWORD)(int)q[1] * 131u + (DWORD)(int)q[2] * 17u + (DWORD)(int)q[3] * 257u;
-            if (first_time(key)) lg("QUAD ret=%08x x1=%d y1=%d x2=%d y2=%d z=%d uv=%d,%d,%d,%d\r\n", sp[0], (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)*(float*)(sp + 1), (int)sp[7], (int)sp[8], (int)sp[9], (int)sp[10]);
+            if (first_time(key)) lg("QUAD this=? ret=%08x x1=%d y1=%d x2=%d y2=%d z=%d uv=%d,%d,%d,%d\r\n", sp[0], (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)*(float*)(sp + 1), (int)sp[7], (int)sp[8], (int)sp[9], (int)sp[10]);
         }
         return;
     }
@@ -135,6 +135,15 @@ __attribute__((naked)) void st_quad(void) {          /* 0x5E70E0 thiscall, ret 0
     __asm__ volatile(
         "pushal\n leal 32(%%esp), %%eax\n pushl %%eax\n call _quad_fix\n addl $4, %%esp\n popal\n"
         "jmp *_tr_quad\n" ::);
+}
+void __cdecl bdraw_log(DWORD self, DWORD ret) {
+    if (IsBadReadPtr((void*)(size_t)self, 0x300)) return;
+    if (!first_time(self * 7u + ret + 0x77)) return;
+    DWORD* o = (DWORD*)(size_t)self;
+    lg("BDRAW batch=%08x ret=%08x cnt220=%u f224=%g f228=%g f22c=%g\r\n", self, ret, o[0x220 / 4], *(float*)&o[0x224 / 4], *(float*)&o[0x228 / 4], *(float*)&o[0x22c / 4]);
+}
+__attribute__((naked)) void st_bdraw(void) {         /* 0x5E6D90 thiscall ecx=batch (проба) */
+    __asm__ volatile("pushal\n pushl 32(%%esp)\n pushl %%ecx\n call _bdraw_log\n addl $8, %%esp\n popal\n jmp *_tr_bdraw\n" ::);
 }
 void __cdecl blit_log(DWORD self, DWORD ret) {
     if (IsBadReadPtr((void*)(size_t)self, 0x40)) return;
@@ -197,6 +206,7 @@ static const BYTE b_render[7] = {0x6a,0xff,0x68,0x58,0xca,0x72,0x00};
 static const BYTE b_item[5] = {0x55,0x8b,0xec,0x6a,0xff};
 static const BYTE b_blit[6] = {0x81,0xec,0x84,0x00,0x00,0x00};
 static const BYTE b_wheel[7] = {0x8b,0x44,0x24,0x10,0x56,0x8b,0xf1};
+static const BYTE b_bdraw[6] = {0x55,0x8b,0xec,0x83,0xec,0x5c};
 static const BYTE b_quad[6] = {0x83,0xec,0x10,0x53,0x8b,0xd9};
 static const BYTE b_inside[7] = {0x83,0xec,0x08,0x8b,0x44,0x24,0x0c};
 static const BYTE b_text[6] = {0x83,0xec,0x38,0x57,0x8b,0xf9};
@@ -225,7 +235,7 @@ static DWORD WINAPI worker(LPVOID p) {
     lstrcpyA(ini, path); lstrcatA(ini, "ei_inv_grid.ini");
     char lp[MAX_PATH]; lstrcpyA(lp, path); lstrcatA(lp, "inv_grid.log");
     logf = CreateFileA(lp, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    lg("START inv_grid v5 (колесо) pid=%u\r\n", GetCurrentProcessId());
+    lg("START inv_grid v6 (колесо + проба блока параметров) pid=%u\r\n", GetCurrentProcessId());
     COLS = GetPrivateProfileIntA("grid", "cols", COLS, ini); ROWS = GetPrivateProfileIntA("grid", "rows", ROWS, ini);
     X0 = GetPrivateProfileIntA("grid", "x0", X0, ini); Y0 = GetPrivateProfileIntA("grid", "y0", Y0, ini);
     PX = GetPrivateProfileIntA("grid", "pitch_x", PX, ini); PY = GetPrivateProfileIntA("grid", "pitch_y", PY, ini);
@@ -238,11 +248,11 @@ static DWORD WINAPI worker(LPVOID p) {
     /* проверка ВСЕХ мест до первой правки */
     struct { const char* n; DWORD a; const BYTE* b; int l; } chk[] = {
         {"region8", 0x62052e, b_region, 20}, {"getitem", 0x621fa4, b_gi, 39}, {"clamp1", 0x620d96, b_cl1, 6}, {"clamp2", 0x621bcd, b_cl2, 6},
-        {"render", 0x621b50, b_render, 7}, {"item", 0x5eca10, b_item, 5}, {"text", 0x5fde20, b_text, 6}, {"quad", 0x5e70e0, b_quad, 6}, {"inside", 0x5ffd30, b_inside, 7}, {"blit", 0x5fda80, b_blit, 6}, {"wheel", 0x6210f0, b_wheel, 7}};
-    for (int i = 0; i < 11; i++) if (!same(chk[i].a, chk[i].b, chk[i].l)) { lg("ABORT: bytes differ at %s (%08x), nothing changed\r\n", chk[i].n, chk[i].a); return 0; }
+        {"render", 0x621b50, b_render, 7}, {"item", 0x5eca10, b_item, 5}, {"text", 0x5fde20, b_text, 6}, {"quad", 0x5e70e0, b_quad, 6}, {"inside", 0x5ffd30, b_inside, 7}, {"blit", 0x5fda80, b_blit, 6}, {"wheel", 0x6210f0, b_wheel, 7}, {"bdraw", 0x5e6d90, b_bdraw, 6}};
+    for (int i = 0; i < 12; i++) if (!same(chk[i].a, chk[i].b, chk[i].l)) { lg("ABORT: bytes differ at %s (%08x), nothing changed\r\n", chk[i].n, chk[i].a); return 0; }
     lg("all byte checks OK\r\n");
     tr_render = make_tramp(0x621b50, 7); tr_item = make_tramp(0x5eca10, 5); tr_text = make_tramp(0x5fde20, 6);
-    tr_quad = make_tramp(0x5e70e0, 6); tr_inside = make_tramp(0x5ffd30, 7); tr_blit = make_tramp(0x5fda80, 6); tr_wheel = make_tramp(0x6210f0, 7);
+    tr_quad = make_tramp(0x5e70e0, 6); tr_inside = make_tramp(0x5ffd30, 7); tr_blit = make_tramp(0x5fda80, 6); tr_wheel = make_tramp(0x6210f0, 7); tr_bdraw = make_tramp(0x5e6d90, 6);
     BYTE buf[40];
     /* 1. область 8: mov ecx,esi; push y2; push x2; push y1; push x1 */
     memset(buf, 0x90, 20);
@@ -267,6 +277,7 @@ static DWORD WINAPI worker(LPVOID p) {
     memset(buf, 0x90, 7); jmp5(buf, 0x5ffd30, (void*)st_inside); put(0x5ffd30, buf, 7);
     memset(buf, 0x90, 6); jmp5(buf, 0x5fda80, (void*)st_blit); put(0x5fda80, buf, 6);
     memset(buf, 0x90, 7); jmp5(buf, 0x6210f0, (void*)st_wheel); put(0x6210f0, buf, 7);
+    memset(buf, 0x90, 6); jmp5(buf, 0x5e6d90, (void*)st_bdraw); put(0x5e6d90, buf, 6);
     lg("PATCHES INSTALLED\r\n");
     return 0;
 }
