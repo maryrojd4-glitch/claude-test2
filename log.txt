@@ -1,0 +1,2 @@
+Модели: unhuma, unmoli
+Готово: /tmp/ei_anim_data.zip
