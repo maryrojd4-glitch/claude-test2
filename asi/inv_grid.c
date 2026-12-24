@@ -17,10 +17,10 @@ static HANDLE logf = INVALID_HANDLE_VALUE;
 static volatile LONG nlog = 0;
 static void lg(const char* fmt, ...) {
     char b[400]; va_list ap; va_start(ap, fmt); int n = wvsprintfA(b, fmt, ap); va_end(ap);
-    DWORD w; if (logf != INVALID_HANDLE_VALUE && nlog < 600) { InterlockedIncrement(&nlog); WriteFile(logf, b, n, &w, NULL); }
+    DWORD w; if (logf != INVALID_HANDLE_VALUE && nlog < 3000) { InterlockedIncrement(&nlog); WriteFile(logf, b, n, &w, NULL); }
 }
 
-BYTE *tr_render, *tr_item, *tr_text, *tr_quad, *tr_inside;
+BYTE *tr_render, *tr_item, *tr_text, *tr_quad, *tr_inside, *tr_blit;
 volatile int g_pass = -1, g_call = 0;
 volatile DWORD g_win = 0;
 static float g_cx = 0, g_cy = 0, g_f = 1;
@@ -78,8 +78,21 @@ int __cdecl render_wrap(DWORD self, DWORD arg) {
 
 /* плоские квадраты предмета 0x5E70E0 (из 0x5ED1D0 и 0x5ED6BC): аргументы [1]=z,[2]=100,[3..6]=x1,y1,x2,y2 в экранных координатах,
  * фиксированные +-35 -> масштабируем вокруг центра предмета (g_cx,g_cy) */
+static DWORD seen[1024]; static int nseen = 0;
+static int first_time(DWORD key) {          /* журнал: каждая уникальная запись один раз */
+    for (int i = 0; i < nseen; i++) if (seen[i] == key) return 0;
+    if (nseen < 1024) seen[nseen++] = key;
+    return 1;
+}
 void __cdecl quad_fix(DWORD* sp) {
-    if (g_pass < 0) return;
+    if (g_pass < 0) {
+        if (!IsBadReadPtr(sp, 0x20)) {       /* проба: все плоские квадраты вне сетки (для переноса блока параметров) */
+            float* q = (float*)(sp + 3);
+            DWORD key = sp[0] * 31u + (DWORD)(int)q[0] * 7u + (DWORD)(int)q[1] * 131u + (DWORD)(int)q[2] * 17u + (DWORD)(int)q[3] * 257u;
+            if (first_time(key)) lg("QUAD ret=%08x x1=%d y1=%d x2=%d y2=%d z=%d uv=%d,%d,%d,%d\r\n", sp[0], (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)*(float*)(sp + 1), (int)sp[7], (int)sp[8], (int)sp[9], (int)sp[10]);
+        }
+        return;
+    }
     if (sp[0] != 0x5ED1D5 && sp[0] != 0x5ED6C1) return;
     float* q = (float*)(sp + 3);
     q[0] = g_cx + (q[0] - g_cx) * g_f; q[2] = g_cx + (q[2] - g_cx) * g_f;
@@ -100,6 +113,15 @@ __attribute__((naked)) void st_quad(void) {          /* 0x5E70E0 thiscall, ret 0
     __asm__ volatile(
         "pushal\n leal 32(%%esp), %%eax\n pushl %%eax\n call _quad_fix\n addl $4, %%esp\n popal\n"
         "jmp *_tr_quad\n" ::);
+}
+void __cdecl blit_log(DWORD self, DWORD ret) {
+    if (IsBadReadPtr((void*)(size_t)self, 0x40)) return;
+    if (!first_time(self * 13u + 0x51)) return;
+    DWORD* o = (DWORD*)(size_t)self;
+    lg("BLIT surf=%08x ret=%08x rect=%d,%d,%d,%d flags=%x w=%d h=%d\r\n", self, ret, (int)o[9], (int)o[10], (int)o[11], (int)o[12], o[3], (int)o[5], (int)o[6]);
+}
+__attribute__((naked)) void st_blit(void) {          /* 0x5FDA80 thiscall ecx=поверхность (проба) */
+    __asm__ volatile("pushal\n pushl 32(%%esp)\n pushl %%ecx\n call _blit_log\n addl $8, %%esp\n popal\n jmp *_tr_blit\n" ::);
 }
 __attribute__((naked)) void st_inside(void) {        /* 0x5FFD30 fastcall(self,_,POINT) ret 8 */
     __asm__ volatile(
@@ -145,6 +167,7 @@ static const BYTE b_cl1[6] = {0x8b,0x96,0x88,0x01,0x00,0x00};
 static const BYTE b_cl2[6] = {0x8b,0x86,0xa0,0x01,0x00,0x00};
 static const BYTE b_render[7] = {0x6a,0xff,0x68,0x58,0xca,0x72,0x00};
 static const BYTE b_item[5] = {0x55,0x8b,0xec,0x6a,0xff};
+static const BYTE b_blit[6] = {0x81,0xec,0x84,0x00,0x00,0x00};
 static const BYTE b_quad[6] = {0x83,0xec,0x10,0x53,0x8b,0xd9};
 static const BYTE b_inside[7] = {0x83,0xec,0x08,0x8b,0x44,0x24,0x0c};
 static const BYTE b_text[6] = {0x83,0xec,0x38,0x57,0x8b,0xf9};
@@ -173,7 +196,7 @@ static DWORD WINAPI worker(LPVOID p) {
     lstrcpyA(ini, path); lstrcatA(ini, "ei_inv_grid.ini");
     char lp[MAX_PATH]; lstrcpyA(lp, path); lstrcatA(lp, "inv_grid.log");
     logf = CreateFileA(lp, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    lg("START inv_grid v3 pid=%u\r\n", GetCurrentProcessId());
+    lg("START inv_grid v4 (+проба панели параметров) pid=%u\r\n", GetCurrentProcessId());
     COLS = GetPrivateProfileIntA("grid", "cols", COLS, ini); ROWS = GetPrivateProfileIntA("grid", "rows", ROWS, ini);
     X0 = GetPrivateProfileIntA("grid", "x0", X0, ini); Y0 = GetPrivateProfileIntA("grid", "y0", Y0, ini);
     PX = GetPrivateProfileIntA("grid", "pitch_x", PX, ini); PY = GetPrivateProfileIntA("grid", "pitch_y", PY, ini);
@@ -185,11 +208,11 @@ static DWORD WINAPI worker(LPVOID p) {
     /* проверка ВСЕХ мест до первой правки */
     struct { const char* n; DWORD a; const BYTE* b; int l; } chk[] = {
         {"region8", 0x62052e, b_region, 20}, {"getitem", 0x621fa4, b_gi, 39}, {"clamp1", 0x620d96, b_cl1, 6}, {"clamp2", 0x621bcd, b_cl2, 6},
-        {"render", 0x621b50, b_render, 7}, {"item", 0x5eca10, b_item, 5}, {"text", 0x5fde20, b_text, 6}, {"quad", 0x5e70e0, b_quad, 6}, {"inside", 0x5ffd30, b_inside, 7}};
-    for (int i = 0; i < 9; i++) if (!same(chk[i].a, chk[i].b, chk[i].l)) { lg("ABORT: bytes differ at %s (%08x), nothing changed\r\n", chk[i].n, chk[i].a); return 0; }
+        {"render", 0x621b50, b_render, 7}, {"item", 0x5eca10, b_item, 5}, {"text", 0x5fde20, b_text, 6}, {"quad", 0x5e70e0, b_quad, 6}, {"inside", 0x5ffd30, b_inside, 7}, {"blit", 0x5fda80, b_blit, 6}};
+    for (int i = 0; i < 10; i++) if (!same(chk[i].a, chk[i].b, chk[i].l)) { lg("ABORT: bytes differ at %s (%08x), nothing changed\r\n", chk[i].n, chk[i].a); return 0; }
     lg("all byte checks OK\r\n");
     tr_render = make_tramp(0x621b50, 7); tr_item = make_tramp(0x5eca10, 5); tr_text = make_tramp(0x5fde20, 6);
-    tr_quad = make_tramp(0x5e70e0, 6); tr_inside = make_tramp(0x5ffd30, 7);
+    tr_quad = make_tramp(0x5e70e0, 6); tr_inside = make_tramp(0x5ffd30, 7); tr_blit = make_tramp(0x5fda80, 6);
     BYTE buf[40];
     /* 1. область 8: mov ecx,esi; push y2; push x2; push y1; push x1 */
     memset(buf, 0x90, 20);
@@ -212,6 +235,7 @@ static DWORD WINAPI worker(LPVOID p) {
     memset(buf, 0x90, 6); jmp5(buf, 0x5fde20, (void*)st_text); put(0x5fde20, buf, 6);
     memset(buf, 0x90, 6); jmp5(buf, 0x5e70e0, (void*)st_quad); put(0x5e70e0, buf, 6);
     memset(buf, 0x90, 7); jmp5(buf, 0x5ffd30, (void*)st_inside); put(0x5ffd30, buf, 7);
+    memset(buf, 0x90, 6); jmp5(buf, 0x5fda80, (void*)st_blit); put(0x5fda80, buf, 6);
     lg("PATCHES INSTALLED\r\n");
     return 0;
 }
