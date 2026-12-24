@@ -11,17 +11,33 @@ jobs:
       - name: Extract lizard and hero data to branch anim-results
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          gh release download PZ-1 -p '*.zip' -D /tmp/rel
-          mkdir -p /tmp/game /tmp/res
-          for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d /tmp/game; done
+          set -Eeuo pipefail
+          mkdir -p /tmp/rel /tmp/game /tmp/res
+          gh release download PZ-1 --pattern '*.zip' --dir /tmp/rel
+          shopt -s nullglob
+          archives=(/tmp/rel/*.zip)
+          if (( ${#archives[@]} == 0 )); then
+            echo "::error::В релизе PZ-1 не найдено ZIP-архивов"
+            exit 1
+          fi
+          for z in "${archives[@]}"; do
+            echo "Проверяю архив: $z"
+            unzip -tq "$z"
+            unzip -q -o "$z" -d /tmp/game
+          done
+          if ! find /tmp/game -type f \( -iname figures.res -o -iname database.res \) -print -quit | grep -q .; then
+            echo "::error::После распаковки не найден ни figures.res, ни database.res"
+            find /tmp/game -maxdepth 3 -type f | head -80
+            exit 1
+          fi
           cat > /tmp/extract.py <<'PY'
           """Достаёт из «Проклятых земель» данные ящеров и героя для переноса анимации.
 
           Запуск:  python extract_anim_data.py "C:\\путь\\к\\игре"
           Игру только читает. Результат: ei_anim_data.zip в текущей папке.
           """
-          import io
           import os
           import struct
           import sys
@@ -151,15 +167,18 @@ jobs:
                   raise SystemExit('Укажите папку игры: python extract_anim_data.py "C:\\Games\\Evil Islands"')
               main(sys.argv[1])
           PY
-          (cd /tmp && python3 extract.py /tmp/game) 2>&1 | tee /tmp/res/log.txt || true
-          unzip -p /tmp/ei_anim_data.zip report.txt > /tmp/res/report.txt || true
+          (cd /tmp && python3 extract.py /tmp/game) 2>&1 | tee /tmp/res/log.txt
+          unzip -p /tmp/ei_anim_data.zip report.txt > /tmp/res/report.txt
+          test -s /tmp/ei_anim_data.zip
           cd /tmp/res
           git init -q -b anim-results
           git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
-          git add -A; git commit -qm "lizard and hero data"
-          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" anim-results
+          git add -A
+          git commit -m "lizard and hero data [skip ci]"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" anim-results
       - uses: actions/upload-artifact@v4
         with:
           name: ei_anim_data
           path: /tmp/ei_anim_data.zip
           retention-days: 1
+          if-no-files-found: error
