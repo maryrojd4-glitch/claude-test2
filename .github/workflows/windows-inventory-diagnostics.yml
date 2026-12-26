@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Run 5x8 inventory mapping tests
+      - name: Run 4x6 inventory mapping tests
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
@@ -85,6 +85,9 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
           python tools/check_inventory_hooks.py "$env:GAME_EXE" --report artifacts/inventory-hook-check.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install capstone
+          python tools/dump_character_panel.py "$env:GAME_EXE" --report artifacts/character-stats-panel-disassembly.md
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build diagnostic and grid ASI plugins
