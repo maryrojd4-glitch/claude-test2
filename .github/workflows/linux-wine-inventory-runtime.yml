@@ -151,13 +151,13 @@ jobs:
           timeout --signal=TERM --kill-after=10s 100s xvfb-run -a -s "-screen 0 1280x720x24" env WINEDLLOVERRIDES="ddraw=n,b" wine "$(basename "$GAME_EXE")" >"$GITHUB_WORKSPACE/artifacts/game-stdout.log" 2>"$GITHUB_WORKSPACE/artifacts/game-stderr.log"
           rc=$?
           set -e
-          echo "$rc" > artifacts/game-exit-code.txt
+          echo "$rc" > "$GITHUB_WORKSPACE/artifacts/game-exit-code.txt"
           if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
-            echo "Game remained alive until the 100-second smoke-test timeout." | tee artifacts/launch-result.txt
+            echo "Game remained alive until the 100-second smoke-test timeout." | tee "$GITHUB_WORKSPACE/artifacts/launch-result.txt"
           elif [ "$rc" -eq 0 ]; then
-            echo "Game exited normally before timeout." | tee artifacts/launch-result.txt
+            echo "Game exited normally before timeout." | tee "$GITHUB_WORKSPACE/artifacts/launch-result.txt"
           else
-            echo "Game exited with code $rc." | tee artifacts/launch-result.txt
+            echo "Game exited with code $rc." | tee "$GITHUB_WORKSPACE/artifacts/launch-result.txt"
           fi
           find "$(dirname "${GAME_EXE}")" -maxdepth 3 -type f \( -iname "inv_grid.log" -o -iname "inv_trace.log" -o -iname "dxwrapper*.log" \) -print -exec cp -f {} "${GITHUB_WORKSPACE}/artifacts/" \; || true
           pgrep -af 'game.exe|Game.exe' > "${GITHUB_WORKSPACE}/artifacts/processes-after-launch.txt" || true
