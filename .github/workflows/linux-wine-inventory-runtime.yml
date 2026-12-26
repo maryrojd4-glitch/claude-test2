@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      WINEPREFIX: ${{ runner.temp }}/pz-wine-prefix
+      WINEPREFIX: ${{ github.workspace }}/.wine-prefix
       WINEARCH: win32
       WINEDEBUG: -all
       DISPLAY: :99
