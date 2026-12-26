@@ -24,6 +24,11 @@ BYTE *tr_render, *tr_item, *tr_text, *tr_quad, *tr_inside, *tr_blit, *tr_wheel, 
 volatile int g_pass = -1, g_call = 0;
 volatile DWORD g_win = 0;
 static float g_cx = 0, g_cy = 0, g_f = 1;
+/* v8: перенос блока параметров (поверхность 0x1D8, 200x300) в нижнюю полосу тремя «колонками» 200x100 */
+static int BLK_ON = 1, BLK_X = 100, BLK_Y = 500;
+static DWORD g_blk = 0;
+static const int BAND_Y0[3] = {0, 150, 250};                       /* локальные y начала трёх полос */
+static int band_of(int ly) { return ly < 150 ? 0 : (ly < 250 ? 1 : 2); }
 
 /* ---------- вызываются из заглушек (cdecl) ---------- */
 int __cdecl gi_idx(DWORD self, int x, int y) {
@@ -90,7 +95,15 @@ static int first_time(DWORD key) {          /* журнал: каждая уни
 }
 void __cdecl quad_fix(DWORD* sp) {
     if (g_pass < 0) {
-        if (((sp[0] >= 0x622000 && sp[0] < 0x626400) || (sp[0] >= 0x5ee000 && sp[0] < 0x5ef000)) && !IsBadReadPtr(sp, 0x30)) {       /* проба: все плоские квадраты вне сетки (для переноса блока параметров) */
+        if (BLK_ON && sp[0] >= 0x622EA0 && sp[0] < 0x623180 && !IsBadReadPtr(sp, 0x30)) {      /* 12 спрайтов блока параметров при создании */
+            float* q = (float*)(sp + 3);
+            int b = band_of((int)q[1] - 100);
+            float dx = (float)(BLK_X + 200 * b), dy = (float)(BLK_Y - 100 - BAND_Y0[b]) ;
+            lg("MOVEQ ret=%08x band=%d (%d,%d)->(%d,%d)\r\n", sp[0], b, (int)q[0], (int)q[1], (int)(q[0] + dx), (int)(q[1] + dy));
+            q[0] += dx; q[2] += dx; q[1] += dy; q[3] += dy;
+            return;
+        }
+        if (((sp[0] >= 0x622000 && sp[0] < 0x626400) || (sp[0] >= 0x5ee000 && sp[0] < 0x5ef000)) && !IsBadReadPtr(sp, 0x30)) {       /* проба: все плоские квадраты вне сетки */
             float* q = (float*)(sp + 3);
             DWORD key = sp[0] * 31u + (DWORD)(int)q[0] * 7u + (DWORD)(int)q[1] * 131u + (DWORD)(int)q[2] * 17u + (DWORD)(int)q[3] * 257u;
             if (first_time(key)) lg("QUAD this=? ret=%08x x1=%d y1=%d x2=%d y2=%d z=%d uv=%d,%d,%d,%d\r\n", sp[0], (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)*(float*)(sp + 1), (int)sp[7], (int)sp[8], (int)sp[9], (int)sp[10]);
@@ -139,22 +152,28 @@ static void put_str(char* d, DWORD p) {
     for (; i < 23 && s[i] >= 32; i++) d[i] = (char)s[i];
     d[i] = 0;
 }
-void __cdecl text_log(DWORD* sp) {
+void __cdecl text_fix(DWORD ecx, DWORD* sp) {
+    static int r[4];
     DWORD ret = sp[0];
     if (ret < 0x623880 || ret >= 0x625200 || IsBadReadPtr(sp, 28)) return;
-    if (!first_time(ret * 3u + 0x3300000u)) return;
-    int* r = (int*)(size_t)sp[2]; char t[32]; put_str(t, sp[1]);
-    if (r && !IsBadReadPtr(r, 16)) lg("TEXT ret=%08x rect=%d,%d,%d,%d a1=%08x s='%s' a3=%x col=%06x a5=%x a6=%x\r\n", ret, r[0], r[1], r[2], r[3], sp[1], t, sp[3], sp[4], sp[5], sp[6]);
-    else lg("TEXT ret=%08x rect=? a1=%08x\r\n", ret, sp[1]);
+    int* o = (int*)(size_t)sp[2];
+    if (!o || IsBadReadPtr(o, 16)) return;
+    if (!BLK_ON || !g_blk || ecx != g_blk) { if (first_time(ret * 3u + 0x3300001u)) lg("TEXT-OTHER ret=%08x ecx=%08x blk=%08x\r\n", ret, ecx, g_blk); return; }
+    int b = band_of(o[1]);
+    r[0] = o[0] + 200 * b; r[1] = o[1] - BAND_Y0[b]; r[2] = o[2] + 200 * b; r[3] = o[3] - BAND_Y0[b];
+    if (first_time(ret * 3u + 0x3300000u)) lg("MOVET ret=%08x band=%d (%d,%d,%d,%d)->(%d,%d,%d,%d)\r\n", ret, b, o[0], o[1], o[2], o[3], r[0], r[1], r[2], r[3]);
+    sp[2] = (DWORD)(size_t)r;
 }
-void __cdecl surf_log(DWORD ecx, DWORD* sp) {
-    DWORD ret = sp[0];
-    if (ret < 0x620000 || ret >= 0x626400 || IsBadReadPtr(sp, 36)) return;
-    if (!first_time(ret * 5u + 0x5500000u)) return;
-    lg("SURF ecx=%08x ret=%08x a=%d,%d,%d,%d,%d,%d,%d,%d\r\n", ecx, ret, (int)sp[1], (int)sp[2], (int)sp[3], (int)sp[4], (int)sp[5], (int)sp[6], (int)sp[7], (int)sp[8]);
+void __cdecl surf_fix(DWORD ecx, DWORD* sp) {
+    if (sp[0] != 0x622E5D || IsBadReadPtr(sp, 36)) return;
+    if (!BLK_ON) return;
+    if (sp[2] != 0 || sp[3] != 100 || sp[4] != 200 || sp[5] != 400) { lg("SURF block: unexpected rect, not moved\r\n"); return; }
+    g_blk = ecx;
+    sp[2] = BLK_X; sp[3] = BLK_Y; sp[4] = BLK_X + 600; sp[5] = BLK_Y + 100;
+    lg("SURF block %08x moved to %d,%d,%d,%d\r\n", ecx, (int)sp[2], (int)sp[3], (int)sp[4], (int)sp[5]);
 }
 __attribute__((naked)) void st_surf(void) {          /* 0x5FCC00 (проба) */
-    __asm__ volatile("pushal\n leal 32(%%esp), %%eax\n pushl %%eax\n pushl %%ecx\n call _surf_log\n addl $8, %%esp\n popal\n jmp *_tr_surf\n" ::);
+    __asm__ volatile("pushal\n leal 32(%%esp), %%eax\n pushl %%eax\n pushl %%ecx\n call _surf_fix\n addl $8, %%esp\n popal\n jmp *_tr_surf\n" ::);
 }
 
 /* ---------- заглушки ---------- */
@@ -165,6 +184,7 @@ __attribute__((naked)) void st_quad(void) {          /* 0x5E70E0 thiscall, ret 0
 }
 void __cdecl bdraw_log(DWORD self, DWORD ret) {
     if (IsBadReadPtr((void*)(size_t)self, 0x300)) return;
+    return;
     if (!first_time(self * 7u + ret + 0x77)) return;
     DWORD* o = (DWORD*)(size_t)self;
     lg("BDRAW batch=%08x ret=%08x cnt220=%u f224=%g f228=%g f22c=%g\r\n", self, ret, o[0x220 / 4], *(float*)&o[0x224 / 4], *(float*)&o[0x228 / 4], *(float*)&o[0x22c / 4]);
@@ -206,7 +226,7 @@ __attribute__((naked)) void st_item(void) {         /* 0x5ECA10: [esp]=ret, [esp
 }
 __attribute__((naked)) void st_text(void) {         /* 0x5FDE20: ret 0x18; из render подписи пропускаем */
     __asm__ volatile(
-        "pushal\n leal 32(%%esp), %%eax\n pushl %%eax\n call _text_log\n addl $4, %%esp\n popal\n"
+        "pushal\n leal 32(%%esp), %%eax\n pushl %%eax\n pushl %%ecx\n call _text_fix\n addl $8, %%esp\n popal\n"
         "cmpl $0x621DF6, (%%esp)\n je 2f\n cmpl $0x621ED5, (%%esp)\n je 2f\n"
         "jmp *_tr_text\n"
         "2: xorl %%eax, %%eax\n ret $0x18\n" ::);
@@ -264,12 +284,13 @@ static DWORD WINAPI worker(LPVOID p) {
     lstrcpyA(ini, path); lstrcatA(ini, "ei_inv_grid.ini");
     char lp[MAX_PATH]; lstrcpyA(lp, path); lstrcatA(lp, "inv_grid.log");
     logf = CreateFileA(lp, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    lg("START inv_grid v7 (колесо + проба текстов и поверхностей блока параметров) pid=%u\r\n", GetCurrentProcessId());
+    lg("START inv_grid v8 (колесо + перенос блока параметров в нижнюю полосу) pid=%u\r\n", GetCurrentProcessId());
     COLS = GetPrivateProfileIntA("grid", "cols", COLS, ini); ROWS = GetPrivateProfileIntA("grid", "rows", ROWS, ini);
     X0 = GetPrivateProfileIntA("grid", "x0", X0, ini); Y0 = GetPrivateProfileIntA("grid", "y0", Y0, ini);
     PX = GetPrivateProfileIntA("grid", "pitch_x", PX, ini); PY = GetPrivateProfileIntA("grid", "pitch_y", PY, ini);
     SCALE100 = GetPrivateProfileIntA("grid", "scale_percent", SCALE100, ini);
     WHEEL_ROWS = GetPrivateProfileIntA("grid", "wheel_rows", 0, ini);
+    BLK_ON = GetPrivateProfileIntA("block", "move", 1, ini); BLK_X = GetPrivateProfileIntA("block", "x", 100, ini); BLK_Y = GetPrivateProfileIntA("block", "y", 500, ini);
     if (GetPrivateProfileIntA("grid", "enabled", 1, ini) == 0) { lg("disabled by ini\r\n"); return 0; }
     if (COLS < 1 || ROWS < 1 || COLS > 12 || ROWS > 12 || PX < 8 || PY < 8) { lg("bad ini values\r\n"); return 0; }
     lg("grid %dx%d x0=%d y0=%d pitch=%d,%d scale=%d%%\r\n", COLS, ROWS, X0, Y0, PX, PY, SCALE100);
