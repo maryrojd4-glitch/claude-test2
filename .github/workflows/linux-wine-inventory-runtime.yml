@@ -61,7 +61,6 @@ jobs:
           hits.sort(key=lambda p: (len(p.parts), str(p).lower()))
           exe = hits[0]
           print(f"GAME_EXE={exe}")
-          pathlib.Path("${GITHUB_ENV}").write_text(f"GAME_EXE={exe}\n", encoding="utf-8", append=True) if False else None
           with open("${GITHUB_ENV}", "a", encoding="utf-8") as f:
               f.write(f"GAME_EXE={exe}\n")
           PY
@@ -82,13 +81,17 @@ jobs:
                       raise SystemExit(f"Unsafe DxWrapper archive path: {item.filename}")
               z.extractall(dest)
           files = [p for p in dest.rglob("*") if p.is_file()]
-          def find(name):
+          def find(name, prefer_stub=False):
               matches = [p for p in files if p.name.lower() == name.lower()]
               if not matches:
                   raise SystemExit(f"DxWrapper package is missing {name}")
+              if prefer_stub:
+                  matches.sort(key=lambda p: ("stub" not in str(p).lower(), len(p.parts), str(p).lower()))
+              else:
+                  matches.sort(key=lambda p: (len(p.parts), str(p).lower()))
               return matches[0]
           print("DXWRAPPER_DLL=" + str(find("dxwrapper.dll")))
-          print("DDRAW_STUB=" + str(find("ddraw.dll")))
+          print("DDRAW_STUB=" + str(find("ddraw.dll", prefer_stub=True)))
           print("DXWRAPPER_INI=" + str(find("dxwrapper.ini")))
           PY
 
@@ -144,7 +147,8 @@ jobs:
           echo "Starting game.exe under Xvfb/Wine; no real GPU or desktop is attached."
           echo "ASI plugins are loaded by DxWrapper from the game's plugins directory."
           set +e
-          timeout --signal=TERM --kill-after=10s 100s xvfb-run -a -s "-screen 0 1280x720x24" env WINEDLLOVERRIDES="ddraw=n,b" wine "${GAME_EXE}" >artifacts/game-stdout.log 2>artifacts/game-stderr.log
+          cd "$(dirname "$GAME_EXE")"
+          timeout --signal=TERM --kill-after=10s 100s xvfb-run -a -s "-screen 0 1280x720x24" env WINEDLLOVERRIDES="ddraw=n,b" wine "$(basename "$GAME_EXE")" >"$GITHUB_WORKSPACE/artifacts/game-stdout.log" 2>"$GITHUB_WORKSPACE/artifacts/game-stderr.log"
           rc=$?
           set -e
           echo "$rc" > artifacts/game-exit-code.txt
