@@ -6,6 +6,9 @@ on:
       script:
         description: 'tools/wine_session/<name>.sh'
         default: 'explore'
+      tint:
+        description: 'tint camp textures (1/0)'
+        default: '0'
       save:
         description: 'testdata/saves/<name> (installed as saves/<name>)'
         default: 'save6'
@@ -144,6 +147,15 @@ jobs:
           mkdir -p "$G/saves"
           cp -r "testdata/saves/${{ inputs.save }}" "$G/saves/${{ inputs.save }}"
           ls -la "$G/saves" "$G/saves/${{ inputs.save }}"
+
+      - name: Optional tinted camp textures
+        if: ${{ inputs.tint == '1' }}
+        shell: bash
+        run: |
+          set -euxo pipefail
+          pip install Pillow numpy
+          python3 tools/make_camp_texture_test.py "$(dirname "$GAME_EXE")/Res/textures.res" "$RUNNER_TEMP/tinted.res"
+          mv "$RUNNER_TEMP/tinted.res" "$(dirname "$GAME_EXE")/Res/textures.res"
 
       - name: Initialize 32-bit Wine prefix
         shell: bash
