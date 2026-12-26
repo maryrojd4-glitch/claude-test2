@@ -1,0 +1,198 @@
+name: Linux Wine inventory runtime
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wine-runtime:
+    name: Launch PZ under Wine and collect ASI logs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      WINEPREFIX: ${{ runner.temp }}/pz-wine-prefix
+      WINEARCH: win32
+      WINEDEBUG: -all
+      DISPLAY: :99
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Wine, Xvfb and cross-compiler
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y wine wine32:i386 xvfb xdotool unzip jq gcc-mingw-w64-i686
+          wine --version
+          i686-w64-mingw32-gcc --version
+
+      - name: Build headless-compatible ASI plugins
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p out artifacts
+          i686-w64-mingw32-gcc -O1 -Wall -shared -o out/ei_inv_trace.asi asi/inv_trace.c -static -lkernel32 -luser32 -Wl,--enable-stdcall-fixup
+          i686-w64-mingw32-gcc -O1 -Wall -shared -o out/ei_inv_grid.asi asi/inv_grid.c -static -lkernel32 -luser32 -Wl,--enable-stdcall-fixup
+          file out/*.asi | tee artifacts/asi-build.log
+
+      - name: Download and extract complete PZ-1 game archive
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p "${RUNNER_TEMP}/pz-game"
+          curl -fL --retry 3 "https://github.com/${GITHUB_REPOSITORY}/releases/download/PZ-1/3dfpfpu.zip" -o "${RUNNER_TEMP}/pz-1.zip"
+          python3 - "${RUNNER_TEMP}/pz-1.zip" "${RUNNER_TEMP}/pz-game" <<'PY'
+          import pathlib, sys, zipfile
+          archive, dest = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]).resolve()
+          with zipfile.ZipFile(archive) as z:
+              for item in z.infolist():
+                  target = (dest / item.filename).resolve()
+                  if target != dest and dest not in target.parents:
+                      raise SystemExit(f"Unsafe archive path: {item.filename}")
+              z.extractall(dest)
+          hits = list(dest.rglob("game.exe"))
+          if not hits:
+              raise SystemExit("game.exe not found after full archive extraction")
+          hits.sort(key=lambda p: (len(p.parts), str(p).lower()))
+          exe = hits[0]
+          print(f"GAME_EXE={exe}")
+          pathlib.Path("${GITHUB_ENV}").write_text(f"GAME_EXE={exe}\n", encoding="utf-8", append=True) if False else None
+          with open("${GITHUB_ENV}", "a", encoding="utf-8") as f:
+              f.write(f"GAME_EXE={exe}\n")
+          PY
+
+      - name: Download DxWrapper DirectDraw 7 package
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p "${RUNNER_TEMP}/dxwrapper"
+          curl -fL --retry 3 "https://github.com/elishacloud/dxwrapper/releases/download/v1.10.8800.25/dx7.games.zip" -o "${RUNNER_TEMP}/dx7.games.zip"
+          python3 - "${RUNNER_TEMP}/dx7.games.zip" "${RUNNER_TEMP}/dxwrapper" <<'PY'
+          import pathlib, sys, zipfile
+          archive, dest = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]).resolve()
+          with zipfile.ZipFile(archive) as z:
+              for item in z.infolist():
+                  target = (dest / item.filename).resolve()
+                  if target != dest and dest not in target.parents:
+                      raise SystemExit(f"Unsafe DxWrapper archive path: {item.filename}")
+              z.extractall(dest)
+          files = [p for p in dest.rglob("*") if p.is_file()]
+          def find(name):
+              matches = [p for p in files if p.name.lower() == name.lower()]
+              if not matches:
+                  raise SystemExit(f"DxWrapper package is missing {name}")
+              return matches[0]
+          print("DXWRAPPER_DLL=" + str(find("dxwrapper.dll")))
+          print("DDRAW_STUB=" + str(find("ddraw.dll")))
+          print("DXWRAPPER_INI=" + str(find("dxwrapper.ini")))
+          PY
+
+      - name: Install DxWrapper and ASI plugins beside game.exe
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 - "${GAME_EXE}" "${RUNNER_TEMP}/dxwrapper" "${GITHUB_WORKSPACE}/out" <<'PY'
+          import configparser, pathlib, shutil, sys
+          exe = pathlib.Path(sys.argv[1])
+          dxroot, out = pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
+          game = exe.parent
+          files = [p for p in dxroot.rglob("*") if p.is_file()]
+          def pick(name):
+              matches = [p for p in files if p.name.lower() == name.lower()]
+              if not matches:
+                  raise SystemExit(f"Missing {name} in DxWrapper package")
+              return matches[0]
+          shutil.copy2(pick("dxwrapper.dll"), game / "dxwrapper.dll")
+          shutil.copy2(pick("ddraw.dll"), game / "ddraw.dll")
+          shutil.copy2(pick("dxwrapper.ini"), game / "dxwrapper.ini")
+          ini = game / "dxwrapper.ini"
+          cfg = configparser.ConfigParser()
+          cfg.read(ini, encoding="utf-8")
+          if not cfg.has_section("Plugins"):
+              cfg.add_section("Plugins")
+          cfg.set("Plugins", "LoadPlugins", "1")
+          with ini.open("w", encoding="utf-8") as f:
+              cfg.write(f)
+          plugins = game / "plugins"
+          plugins.mkdir(exist_ok=True)
+          shutil.copy2(out / "ei_inv_grid.asi", plugins / "ei_inv_grid.asi")
+          shutil.copy2(out / "ei_inv_trace.asi", plugins / "ei_inv_trace.asi")
+          print(f"Game directory: {game}")
+          print((ini).read_text(encoding="utf-8", errors="replace"))
+          PY
+
+      - name: Initialize 32-bit Wine prefix
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p artifacts
+          xvfb-run -a -s "-screen 0 1280x720x24" wineboot -u 2>&1 | tee artifacts/wine-init.log
+          wine cmd /c ver 2>&1 | tee -a artifacts/wine-init.log
+
+      - name: Launch game headlessly and collect runtime logs
+        id: launch
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          mkdir -p artifacts
+          echo "Starting game.exe under Xvfb/Wine; no real GPU or desktop is attached."
+          echo "ASI plugins are loaded by DxWrapper from the game's plugins directory."
+          set +e
+          timeout --signal=TERM --kill-after=10s 100s xvfb-run -a -s "-screen 0 1280x720x24" env WINEDLLOVERRIDES="ddraw=n,b" wine "${GAME_EXE}" >artifacts/game-stdout.log 2>artifacts/game-stderr.log
+          rc=$?
+          set -e
+          echo "$rc" > artifacts/game-exit-code.txt
+          if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+            echo "Game remained alive until the 100-second smoke-test timeout." | tee artifacts/launch-result.txt
+          elif [ "$rc" -eq 0 ]; then
+            echo "Game exited normally before timeout." | tee artifacts/launch-result.txt
+          else
+            echo "Game exited with code $rc." | tee artifacts/launch-result.txt
+          fi
+          find "$(dirname "${GAME_EXE}")" -maxdepth 3 -type f \( -iname "inv_grid.log" -o -iname "inv_trace.log" -o -iname "dxwrapper*.log" \) -print -exec cp -f {} artifacts/ \; || true
+          pgrep -af 'game.exe|Game.exe' > artifacts/processes-after-launch.txt || true
+          exit 0
+
+      - name: Analyze ASI startup and runtime trace
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          out = Path("artifacts")
+          lines = ["# Linux/Wine runtime smoke test", ""]
+          for name in ["launch-result.txt", "game-exit-code.txt", "inv_grid.log", "inv_trace.log", "dxwrapper-game.log", "game-stderr.log"]:
+              p = out / name
+              lines += [f"## {name}", ""]
+              if p.exists():
+                  data = p.read_text(errors="replace")
+                  lines.append(data[-12000:] if len(data) > 12000 else data)
+              else:
+                  lines.append("Not produced.")
+              lines.append("")
+          trace = (out / "inv_trace.log").read_text(errors="replace") if (out / "inv_trace.log").exists() else ""
+          grid = (out / "inv_grid.log").read_text(errors="replace") if (out / "inv_grid.log").exists() else ""
+          lines += ["## Automatic checks", "",
+                    f"- inv_trace START: {'YES' if 'START v2' in trace else 'NO'}",
+                    f"- inv_trace installed hooks: {trace.count('HOOK ')}",
+                    f"- inv_grid START: {'YES' if 'START inv_grid' in grid else 'NO'}",
+                    f"- inv_grid patches installed: {'YES' if 'PATCHES INSTALLED' in grid else 'NO'}",
+                    "- This smoke test does not yet load a save or automate inventory clicks.",
+                    "- A successful process launch is not proof that the inventory screen works.", ""]
+          (out / "runtime-smoke-report.md").write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Upload runtime diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-wine-inventory-runtime
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
