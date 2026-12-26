@@ -134,7 +134,7 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir -p artifacts
-          xvfb-run -a -s "-screen 0 1280x720x24" wineboot -u 2>&1 | tee artifacts/wine-init.log
+          xvfb-run -a -s "-screen 0 800x600x24" wineboot -u 2>&1 | tee artifacts/wine-init.log
           wine cmd /c ver 2>&1 | tee -a artifacts/wine-init.log
 
       - name: Launch game headlessly and collect runtime logs
@@ -148,7 +148,7 @@ jobs:
           echo "ASI plugins are loaded by DxWrapper from the game's plugins directory."
           set +e
           cd "$(dirname "$GAME_EXE")"
-          timeout --signal=TERM --kill-after=10s 100s xvfb-run -a -s "-screen 0 1280x720x24" env WINEDLLOVERRIDES="ddraw=n,b" wine "$(basename "$GAME_EXE")" >"$GITHUB_WORKSPACE/artifacts/game-stdout.log" 2>"$GITHUB_WORKSPACE/artifacts/game-stderr.log"
+          timeout --signal=TERM --kill-after=10s 100s xvfb-run -a -s "-screen 0 800x600x24" env WINEDLLOVERRIDES="ddraw=n,b" wine "$(basename "$GAME_EXE")" >"$GITHUB_WORKSPACE/artifacts/game-stdout.log" 2>"$GITHUB_WORKSPACE/artifacts/game-stderr.log"
           rc=$?
           set -e
           echo "$rc" > "$GITHUB_WORKSPACE/artifacts/game-exit-code.txt"
