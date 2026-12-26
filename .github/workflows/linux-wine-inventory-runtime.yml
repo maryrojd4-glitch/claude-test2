@@ -159,8 +159,8 @@ jobs:
           else
             echo "Game exited with code $rc." | tee artifacts/launch-result.txt
           fi
-          find "$(dirname "${GAME_EXE}")" -maxdepth 3 -type f \( -iname "inv_grid.log" -o -iname "inv_trace.log" -o -iname "dxwrapper*.log" \) -print -exec cp -f {} artifacts/ \; || true
-          pgrep -af 'game.exe|Game.exe' > artifacts/processes-after-launch.txt || true
+          find "$(dirname "${GAME_EXE}")" -maxdepth 3 -type f \( -iname "inv_grid.log" -o -iname "inv_trace.log" -o -iname "dxwrapper*.log" \) -print -exec cp -f {} "${GITHUB_WORKSPACE}/artifacts/" \; || true
+          pgrep -af 'game.exe|Game.exe' > "${GITHUB_WORKSPACE}/artifacts/processes-after-launch.txt" || true
           exit 0
 
       - name: Analyze ASI startup and runtime trace
