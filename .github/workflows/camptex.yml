@@ -1,0 +1,28 @@
+name: camp-texture-test
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install Pillow numpy
+      - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p game_data /tmp/rel out/Res
+          gh release download PZ-1 -p '*.zip' -D /tmp/rel
+          for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d game_data; done
+          python tools/make_camp_texture_test.py game_data/Res/textures.res out/Res/textures.res
+          cat > out/README.txt <<'TXT'
+          ТЕСТ ТЕКСТУР ЭКРАНА ЛАГЕРЯ. Только Res/textures.res (КОПИЯ игры, оригинал не трогать - сделай .bak). Каждая из 16 текстур экрана (campslots, campinfo, inventory01/02, inventorym01/02, camp1-4, campm1-4, changehero, paneltent00) залита своим цветом, на ней крупно написано её имя. Размер, прозрачность сохранены. Открой экран Экипировка (и соседние экраны лагеря) и сделай скриншоты: по цвету и надписи видно, какая текстура где лежит (фон под сеткой, рамки ячеек, панели, полоса). Можно вместе с ei_inv_grid v8. Для возврата верни свой textures.res.
+          TXT
+          (cd out && zip -qr ../camp_tex_test.zip .)
+          gh release delete camp-tex-test -y --cleanup-tag 2>/dev/null || true
+          gh release create camp-tex-test camp_tex_test.zip --title "Тест текстур лагеря" --notes "Подробности внутри архива (README.txt). Не проверено в игре."
