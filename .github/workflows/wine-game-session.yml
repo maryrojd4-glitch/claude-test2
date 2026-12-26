@@ -11,7 +11,7 @@ on:
         default: 'save6'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   wine-runtime:
@@ -166,6 +166,16 @@ jobs:
           G="$(dirname "$GAME_EXE")"
           find "$G" -maxdepth 3 -type f \( -iname "inv_grid.log" -o -iname "inv_trace.log" -o -iname "dxwrapper*.log" \) -exec cp -f {} artifacts/ \;
           exit 0
+
+      - name: Publish diagnostics as release asset
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          (cd artifacts && zip -qr ../session_out.zip .)
+          gh release delete wine-session -y --cleanup-tag 2>/dev/null || true
+          gh release create wine-session session_out.zip --title "Wine session output" --notes "script=${{ inputs.script }} save=${{ inputs.save }}"
 
       - name: Upload diagnostics
         if: always()
