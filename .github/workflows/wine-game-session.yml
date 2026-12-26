@@ -1,0 +1,177 @@
+name: Wine game session (save + xdotool)
+
+on:
+  workflow_dispatch:
+    inputs:
+      script:
+        description: 'tools/wine_session/<name>.sh'
+        default: 'explore'
+      save:
+        description: 'testdata/saves/<name> (installed as saves/<name>)'
+        default: 'save6'
+
+permissions:
+  contents: read
+
+jobs:
+  wine-runtime:
+    name: Run PZ under Wine, load save, drive with xdotool
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      WINEPREFIX: ${{ github.workspace }}/.wine-prefix
+      WINEARCH: win32
+      WINEDEBUG: -all
+      DISPLAY: :99
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Wine, Xvfb and cross-compiler
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y wine wine32:i386 xvfb xdotool imagemagick x11-utils unzip jq gcc-mingw-w64-i686
+          wine --version
+          i686-w64-mingw32-gcc --version
+
+      - name: Build headless-compatible ASI plugins
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p out artifacts
+          i686-w64-mingw32-gcc -O1 -Wall -shared -o out/ei_inv_trace.asi asi/inv_trace.c -static -lkernel32 -luser32 -Wl,--enable-stdcall-fixup
+          i686-w64-mingw32-gcc -O1 -Wall -shared -o out/ei_inv_grid.asi asi/inv_grid.c -static -lkernel32 -luser32 -Wl,--enable-stdcall-fixup
+          file out/*.asi | tee artifacts/asi-build.log
+
+      - name: Download and extract complete PZ-1 game archive
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p "${RUNNER_TEMP}/pz-game"
+          curl -fL --retry 3 "https://github.com/${GITHUB_REPOSITORY}/releases/download/PZ-1/3dfpfpu.zip" -o "${RUNNER_TEMP}/pz-1.zip"
+          python3 - "${RUNNER_TEMP}/pz-1.zip" "${RUNNER_TEMP}/pz-game" <<'PY'
+          import os, pathlib, sys, zipfile
+          archive, dest = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]).resolve()
+          with zipfile.ZipFile(archive) as z:
+              for item in z.infolist():
+                  target = (dest / item.filename).resolve()
+                  if target != dest and dest not in target.parents:
+                      raise SystemExit(f"Unsafe archive path: {item.filename}")
+              z.extractall(dest)
+          hits = list(dest.rglob("game.exe"))
+          if not hits:
+              raise SystemExit("game.exe not found after full archive extraction")
+          hits.sort(key=lambda p: (len(p.parts), str(p).lower()))
+          exe = hits[0]
+          print(f"GAME_EXE={exe}")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
+              f.write(f"GAME_EXE={exe}\n")
+          PY
+
+      - name: Download DxWrapper DirectDraw 7 package
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p "${RUNNER_TEMP}/dxwrapper"
+          curl -fL --retry 3 "https://github.com/elishacloud/dxwrapper/releases/download/v1.10.8800.25/dx7.games.zip" -o "${RUNNER_TEMP}/dx7.games.zip"
+          python3 - "${RUNNER_TEMP}/dx7.games.zip" "${RUNNER_TEMP}/dxwrapper" <<'PY'
+          import pathlib, sys, zipfile
+          archive, dest = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]).resolve()
+          with zipfile.ZipFile(archive) as z:
+              for item in z.infolist():
+                  target = (dest / item.filename).resolve()
+                  if target != dest and dest not in target.parents:
+                      raise SystemExit(f"Unsafe DxWrapper archive path: {item.filename}")
+              z.extractall(dest)
+          files = [p for p in dest.rglob("*") if p.is_file()]
+          def find(name, prefer_stub=False):
+              matches = [p for p in files if p.name.lower() == name.lower()]
+              if not matches:
+                  raise SystemExit(f"DxWrapper package is missing {name}")
+              if prefer_stub:
+                  matches.sort(key=lambda p: ("stub" not in str(p).lower(), len(p.parts), str(p).lower()))
+              else:
+                  matches.sort(key=lambda p: (len(p.parts), str(p).lower()))
+              return matches[0]
+          print("DXWRAPPER_DLL=" + str(find("dxwrapper.dll")))
+          print("DDRAW_STUB=" + str(find("ddraw.dll", prefer_stub=True)))
+          print("DXWRAPPER_INI=" + str(find("dxwrapper.ini")))
+          PY
+
+      - name: Install DxWrapper and ASI plugins beside game.exe
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 - "${GAME_EXE}" "${RUNNER_TEMP}/dxwrapper" "${GITHUB_WORKSPACE}/out" <<'PY'
+          import configparser, pathlib, shutil, sys
+          exe = pathlib.Path(sys.argv[1])
+          dxroot, out = pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
+          game = exe.parent
+          files = [p for p in dxroot.rglob("*") if p.is_file()]
+          def pick(name):
+              matches = [p for p in files if p.name.lower() == name.lower()]
+              if not matches:
+                  raise SystemExit(f"Missing {name} in DxWrapper package")
+              return matches[0]
+          shutil.copy2(pick("dxwrapper.dll"), game / "dxwrapper.dll")
+          shutil.copy2(pick("ddraw.dll"), game / "ddraw.dll")
+          shutil.copy2(pick("dxwrapper.ini"), game / "dxwrapper.ini")
+          ini = game / "dxwrapper.ini"
+          cfg = configparser.ConfigParser()
+          cfg.read(ini, encoding="utf-8")
+          if not cfg.has_section("Plugins"):
+              cfg.add_section("Plugins")
+          cfg.set("Plugins", "LoadPlugins", "1")
+          with ini.open("w", encoding="utf-8") as f:
+              cfg.write(f)
+          plugins = game / "plugins"
+          plugins.mkdir(exist_ok=True)
+          shutil.copy2(out / "ei_inv_grid.asi", plugins / "ei_inv_grid.asi")
+          shutil.copy2(out / "ei_inv_trace.asi", plugins / "ei_inv_trace.asi")
+          print(f"Game directory: {game}")
+          print((ini).read_text(encoding="utf-8", errors="replace"))
+          PY
+
+      - name: Install test save into the game copy
+        shell: bash
+        run: |
+          set -euxo pipefail
+          G="$(dirname "$GAME_EXE")"
+          mkdir -p "$G/saves"
+          cp -r "testdata/saves/${{ inputs.save }}" "$G/saves/${{ inputs.save }}"
+          ls -la "$G/saves" "$G/saves/${{ inputs.save }}"
+
+      - name: Initialize 32-bit Wine prefix
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p artifacts
+          xvfb-run -a -s "-screen 0 800x600x24" wineboot -u 2>&1 | tee artifacts/wine-init.log
+
+      - name: Run session
+        id: session
+        shell: bash
+        continue-on-error: true
+        env:
+          SAVE_NAME: ${{ inputs.save }}
+        run: |
+          set +e
+          mkdir -p artifacts/shots
+          export ART="$GITHUB_WORKSPACE/artifacts"
+          bash "tools/wine_session/${{ inputs.script }}.sh" 2>&1 | tee artifacts/session.log
+          G="$(dirname "$GAME_EXE")"
+          find "$G" -maxdepth 3 -type f \( -iname "inv_grid.log" -o -iname "inv_trace.log" -o -iname "dxwrapper*.log" \) -exec cp -f {} artifacts/ \;
+          exit 0
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wine-game-session
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
