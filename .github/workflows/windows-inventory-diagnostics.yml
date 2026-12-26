@@ -31,7 +31,7 @@ jobs:
       - name: Analyze any supplied runtime logs
         shell: pwsh
         run: |
-          python tools/analyze_inventory_trace.py --out artifacts/runtime-trace-analysis.md
+          python tools/analyze_inventory_trace.py --layout diagnostics/layout_probe.log --trace diagnostics/inv_trace.log --out artifacts/runtime-trace-analysis.md
 
       - name: Set up 32-bit MinGW
         uses: msys2/setup-msys2@v2
