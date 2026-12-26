@@ -21,6 +21,18 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Run 5x8 inventory mapping tests
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          python -m unittest discover -s tests -p "test_inventory_grid_model.py" -v 2>&1 | Tee-Object artifacts/inventory-model-tests.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Analyze any supplied runtime logs
+        shell: pwsh
+        run: |
+          python tools/analyze_inventory_trace.py --out artifacts/runtime-trace-analysis.md
+
       - name: Set up 32-bit MinGW
         uses: msys2/setup-msys2@v2
         with:
