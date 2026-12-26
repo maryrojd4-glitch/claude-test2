@@ -152,15 +152,15 @@ static DWORD WINAPI worker(LPVOID p) {
     }
     char b[200]; DWORD w;
     { int n0 = wsprintfA(b, "START v2 pid=%u tick=%u\r\n", GetCurrentProcessId(), GetTickCount()); WriteFile(logf, b, n0, &w, NULL); }
-    {
-        wchar_t msg[1200], wp[MAX_PATH * 2];
-        MultiByteToWideChar(CP_ACP, 0, path, -1, wp, MAX_PATH * 2);
-        wsprintfW(msg, L"Плагин ei_inv_trace загружен.\nЖурнал: %s\n\nНажми OK, загрузи сохранение, открой инвентарь, прокрути рюкзак колесом и стрелками, переключи вкладки, кликни по предмету, возьми предмет мышью и положи обратно.", wp);
-        MessageBoxW(NULL, msg, L"EI inv trace", MB_OK | MB_TOPMOST | MB_SETFOREGROUND);
-    }
-    { int n0 = wsprintfA(b, "OK pressed, installing hooks\r\n"); WriteFile(logf, b, n0, &w, NULL); }
+    { int n0 = wsprintfA(b, "HEADLESS mode: no dialog; installing hooks automatically\r\n"); WriteFile(logf, b, n0, &w, NULL); }
     Sleep(2000);
     for (int i = 0; i < NHOOK; i++) {
+        /* inv_grid.asi owns the wheel hook at 0x6210F0; never install it twice. */
+        if (i == 2) {
+            int n = wsprintfA(b, "SKIP wheel: handled by inv_grid at %08x\\r\\n", sites[i].addr);
+            WriteFile(logf, b, n, &w, NULL);
+            continue;
+        }
         BYTE* t = (BYTE*)(size_t)sites[i].addr;
         int ok = !IsBadReadPtr(t, 8) && memcmp(t, sites[i].bytes, sites[i].len) == 0;
         if (!ok) { int n = wsprintfA(b, "SKIP %s: bytes differ\r\n", sites[i].name); WriteFile(logf, b, n, &w, NULL); continue; }
