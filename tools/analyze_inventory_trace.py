@@ -51,7 +51,19 @@ def main():
         for name, count in sorted(events.items()): lines.append(f"| {name} | {count} |")
     else:
         lines.append("| No recognized events | 0 |")
-    lines += ["", "## Interpretation", "",
+    source = Path("asi/inv_grid.c")
+    source_note = "not found"
+    if source.exists():
+        src = source.read_text(encoding="utf-8", errors="replace")
+        mc = re.search(r"static int COLS\s*=\s*(\d+)\s*,\s*ROWS\s*=\s*(\d+)", src)
+        if mc:
+            cols, rows = int(mc.group(1)), int(mc.group(2))
+            source_note = f"current ASI defaults: {cols} columns x {rows} rows"
+            if (cols, rows) != (5, 8):
+                source_note += " — DOES NOT YET MATCH the requested 5x8 grid"
+            else:
+                source_note += " — matches requested 5x8 grid"
+    lines += ["", "## Current ASI grid defaults", "", source_note, "", "## Interpretation", "",
         "- These counts summarize records already present in the supplied logs; they do not simulate game events.",
         "- A hook marked installed only means its diagnostic plugin wrote an installation record. It does not prove correct arguments or UI behavior.",
         "- getitem_return records are the strongest available evidence here for cursor-to-item resolution.",
