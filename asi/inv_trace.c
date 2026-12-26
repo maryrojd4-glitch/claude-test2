@@ -157,7 +157,7 @@ static DWORD WINAPI worker(LPVOID p) {
     for (int i = 0; i < NHOOK; i++) {
         /* inv_grid.asi owns the wheel hook at 0x6210F0; never install it twice. */
         if (i == 2) {
-            int n = wsprintfA(b, "SKIP wheel: handled by inv_grid at %08x\\r\\n", sites[i].addr);
+            int n = wsprintfA(b, "SKIP wheel: handled by inv_grid at %08x\r\n", sites[i].addr);
             WriteFile(logf, b, n, &w, NULL);
             continue;
         }
