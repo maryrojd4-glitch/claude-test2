@@ -25,10 +25,12 @@ volatile int g_pass = -1, g_call = 0;
 volatile DWORD g_win = 0;
 static float g_cx = 0, g_cy = 0, g_f = 1;
 /* v8: перенос блока параметров (поверхность 0x1D8, 200x300) в нижнюю полосу тремя «колонками» 200x100 */
-static int BLK_ON = 1, BLK_X = 100, BLK_Y = 500;
+static int BLK_ON = 1, BLK_X = 20, BLK_Y = 500, COLW = 190;
+static int TABS_ON = 1, TAB_X = 8, TAB_Y = 445, TAB_P = 32, FRAMES_ON = 1;
+static volatile int g_fr_done = 0;
 static DWORD g_blk = 0;
-static const int BAND_Y0[3] = {0, 150, 250};                       /* локальные y начала трёх полос */
-static int band_of(int ly) { return ly < 150 ? 0 : (ly < 250 ? 1 : 2); }
+static const int BAND_Y0[4] = {0, 60, 155, 250};                   /* локальные y начала четырёх колонок */
+static int band_of(int ly) { return ly < 60 ? 0 : (ly < 155 ? 1 : (ly < 250 ? 2 : 3)); }
 
 /* ---------- вызываются из заглушек (cdecl) ---------- */
 int __cdecl gi_idx(DWORD self, int x, int y) {
@@ -74,6 +76,7 @@ int __cdecl render_wrap(DWORD self, DWORD arg) {
       if (lk[0] != k1 || lk[1] != k2 || lk[2] != k3 || lk[3] != k4 || lk[4] != k5 || lk[5] != mode) {
           lk[0] = k1; lk[1] = k2; lk[2] = k3; lk[3] = k4; lk[4] = k5; lk[5] = mode;
           lg("STATE mode=%u size188=%u count1A0=%u scroll*100=%d pending=%08x lock=%u\r\n", mode, k1, k2, (int)k3, k4, k5); } }
+    g_fr_done = 0;
     int passes = (COLS * ROWS + 7) / 8;
     for (int p = 0; p < passes; p++) {
         *slot = (float)(base * COLS + 8 * p);
@@ -93,12 +96,22 @@ static int first_time(DWORD key) {          /* журнал: каждая уни
     if (nseen < 1024) seen[nseen++] = key;
     return 1;
 }
-void __cdecl quad_fix(DWORD* sp) {
+void call_quad(void* ecx, DWORD* a);
+void __cdecl quad_fix(DWORD* sp, DWORD ecx) {
     if (g_pass < 0) {
+        if (TABS_ON && sp[0] >= 0x620650 && sp[0] <= 0x620800 && !IsBadReadPtr(sp, 0x30)) {      /* 6 значков вкладок -> ряд под сеткой */
+            static const DWORD tr[6] = {0x620650, 0x6206A4, 0x6206F8, 0x620750, 0x6207A8, 0x620800};
+            for (int i = 0; i < 6; i++) if (sp[0] == tr[i]) {
+                float* q = (float*)(sp + 3);
+                q[0] = (float)(TAB_X + TAB_P * i); q[2] = q[0] + 30.0f; q[1] = (float)TAB_Y; q[3] = q[1] + 30.0f;
+                lg("MOVETAB quad %d -> %d,%d\r\n", i, TAB_X + TAB_P * i, TAB_Y);
+            }
+            return;
+        }
         if (BLK_ON && sp[0] >= 0x622EA0 && sp[0] < 0x623180 && !IsBadReadPtr(sp, 0x30)) {      /* 12 спрайтов блока параметров при создании */
             float* q = (float*)(sp + 3);
             int b = band_of((int)q[1] - 100);
-            float dx = (float)(BLK_X + 200 * b), dy = (float)(BLK_Y - 100 - BAND_Y0[b]) ;
+            float dx = (float)(BLK_X + COLW * b), dy = (float)(BLK_Y - 100 - BAND_Y0[b]) ;
             lg("MOVEQ ret=%08x band=%d (%d,%d)->(%d,%d)\r\n", sp[0], b, (int)q[0], (int)q[1], (int)(q[0] + dx), (int)(q[1] + dy));
             q[0] += dx; q[2] += dx; q[1] += dy; q[3] += dy;
             return;
@@ -114,6 +127,19 @@ void __cdecl quad_fix(DWORD* sp) {
     float* q = (float*)(sp + 3);
     q[0] = g_cx + (q[0] - g_cx) * g_f; q[2] = g_cx + (q[2] - g_cx) * g_f;
     q[1] = g_cy + (q[1] - g_cy) * g_f; q[3] = g_cy + (q[3] - g_cy) * g_f;
+    if (sp[0] == 0x5ED1D5 && FRAMES_ON && !g_fr_done && g_pass == 0 && ecx && !IsBadReadPtr((void*)(size_t)ecx, 0x300)) {
+        /* подложка: рамка ячейки для ВСЕХ ячеек сетки (в тот же пакет, до рамки самого предмета) */
+        g_fr_done = 1;
+        DWORD a[10]; float hw = (q[2] - q[0]) * 0.5f, hh = (q[3] - q[1]) * 0.5f;
+        for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) {
+            memcpy(a, sp + 1, sizeof(a));
+            float cx = (float)X0 + (float)PX * (c + 0.5f), cy = (float)Y0 + (float)PY * (r + 0.5f);
+            float f[4] = {cx - hw, cy - hh, cx + hw, cy + hh};
+            memcpy(&a[2], f, 16);
+            call_quad(ecx, a);
+        }
+        static int once = 0; if (!once++) lg("FRAMES emitted %d quads into batch %08x\r\n", ROWS * COLS, ecx);
+    }
 }
 typedef void (__fastcall *cvt_t)(void* ecx, void* edx, POINT* p);
 int __cdecl inside_grid(DWORD self, int x, int y);
@@ -160,7 +186,7 @@ void __cdecl text_fix(DWORD ecx, DWORD* sp) {
     if (!o || IsBadReadPtr(o, 16)) return;
     if (!BLK_ON || !g_blk || ecx != g_blk) { if (first_time(ret * 3u + 0x3300001u)) lg("TEXT-OTHER ret=%08x ecx=%08x blk=%08x\r\n", ret, ecx, g_blk); return; }
     int b = band_of(o[1]);
-    r[0] = o[0] + 200 * b; r[1] = o[1] - BAND_Y0[b]; r[2] = o[2] + 200 * b; r[3] = o[3] - BAND_Y0[b];
+    r[0] = o[0] + COLW * b; r[1] = o[1] - BAND_Y0[b]; r[2] = o[2] + COLW * b; r[3] = o[3] - BAND_Y0[b];
     if (first_time(ret * 3u + 0x3300000u + (DWORD)o[1] * 977u)) lg("MOVET ret=%08x band=%d (%d,%d,%d,%d)->(%d,%d,%d,%d)\r\n", ret, b, o[0], o[1], o[2], o[3], r[0], r[1], r[2], r[3]);
     sp[2] = (DWORD)(size_t)r;
 }
@@ -169,7 +195,7 @@ void __cdecl surf_fix(DWORD ecx, DWORD* sp) {
     if (!BLK_ON) return;
     if (sp[2] != 0 || sp[3] != 100 || sp[4] != 200 || sp[5] != 400) { lg("SURF block: unexpected rect, not moved\r\n"); return; }
     g_blk = ecx;
-    sp[2] = BLK_X; sp[3] = BLK_Y; sp[4] = BLK_X + 600; sp[5] = BLK_Y + 100;
+    sp[2] = BLK_X; sp[3] = BLK_Y; sp[4] = BLK_X + 4 * COLW; sp[5] = BLK_Y + 100;
     lg("SURF block %08x moved to %d,%d,%d,%d\r\n", ecx, (int)sp[2], (int)sp[3], (int)sp[4], (int)sp[5]);
 }
 __attribute__((naked)) void st_surf(void) {          /* 0x5FCC00 (проба) */
@@ -180,6 +206,10 @@ __attribute__((naked)) void st_surf(void) {          /* 0x5FCC00 (проба) */
 void __cdecl area_log(DWORD ecx, DWORD* sp) {
     DWORD ret = sp[0];
     if (ret < 0x620380 || ret >= 0x620960 || IsBadReadPtr(sp, 20)) return;
+    if (TABS_ON) {
+        static const DWORD ar[6] = {0x62047e, 0x62049d, 0x6204bc, 0x6204e2, 0x620508, 0x62052e};
+        for (int i = 0; i < 6; i++) if (ret == ar[i]) { sp[1] = TAB_X + TAB_P * i; sp[2] = TAB_Y; sp[3] = TAB_X + TAB_P * i + 30; sp[4] = TAB_Y + 30; }
+    }
     if (!first_time(ret * 11u + 0x9900000u)) return;
     lg("AREA ecx=%08x ret=%08x x1=%d y1=%d x2=%d y2=%d\r\n", ecx, ret, (int)sp[1], (int)sp[2], (int)sp[3], (int)sp[4]);
 }
@@ -187,10 +217,19 @@ __attribute__((naked)) void st_area(void) {          /* 0x5FC9E0 thiscall, 4 а�
     __asm__ volatile("pushal\n leal 32(%%esp), %%eax\n pushl %%eax\n pushl %%ecx\n call _area_log\n addl $8, %%esp\n popal\n jmp *_tr_area\n" ::);
 }
 
+
+void __attribute__((naked)) call_quad(void* ecx, DWORD* a) {      /* cdecl-обёртка: thiscall оригинала 0x5E70E0 (10 аргументов, ret 0x28) через трамплин */
+    __asm__ volatile(
+        "movl 4(%%esp), %%ecx\n movl 8(%%esp), %%eax\n"
+        "pushl 36(%%eax)\n pushl 32(%%eax)\n pushl 28(%%eax)\n pushl 24(%%eax)\n pushl 20(%%eax)\n"
+        "pushl 16(%%eax)\n pushl 12(%%eax)\n pushl 8(%%eax)\n pushl 4(%%eax)\n pushl 0(%%eax)\n"
+        "call *_tr_quad\n ret\n" ::);
+}
+
 /* ---------- заглушки ---------- */
 __attribute__((naked)) void st_quad(void) {          /* 0x5E70E0 thiscall, ret 0x28 */
     __asm__ volatile(
-        "pushal\n leal 32(%%esp), %%eax\n pushl %%eax\n call _quad_fix\n addl $4, %%esp\n popal\n"
+        "pushal\n leal 32(%%esp), %%eax\n pushl %%ecx\n pushl %%eax\n call _quad_fix\n addl $8, %%esp\n popal\n"
         "jmp *_tr_quad\n" ::);
 }
 void __cdecl bdraw_log(DWORD self, DWORD ret) {
@@ -296,13 +335,15 @@ static DWORD WINAPI worker(LPVOID p) {
     lstrcpyA(ini, path); lstrcatA(ini, "ei_inv_grid.ini");
     char lp[MAX_PATH]; lstrcpyA(lp, path); lstrcatA(lp, "inv_grid.log");
     logf = CreateFileA(lp, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    lg("START inv_grid v8 (колесо + перенос блока параметров в нижнюю полосу) pid=%u\r\n", GetCurrentProcessId());
+    lg("START inv_grid v9 (колесо + блок параметров в 4 колонки + вкладки под сеткой + рамки пустых ячеек) pid=%u\r\n", GetCurrentProcessId());
     COLS = GetPrivateProfileIntA("grid", "cols", COLS, ini); ROWS = GetPrivateProfileIntA("grid", "rows", ROWS, ini);
     X0 = GetPrivateProfileIntA("grid", "x0", X0, ini); Y0 = GetPrivateProfileIntA("grid", "y0", Y0, ini);
     PX = GetPrivateProfileIntA("grid", "pitch_x", PX, ini); PY = GetPrivateProfileIntA("grid", "pitch_y", PY, ini);
     SCALE100 = GetPrivateProfileIntA("grid", "scale_percent", SCALE100, ini);
     WHEEL_ROWS = GetPrivateProfileIntA("grid", "wheel_rows", 0, ini);
-    BLK_ON = GetPrivateProfileIntA("block", "move", 1, ini); BLK_X = GetPrivateProfileIntA("block", "x", 100, ini); BLK_Y = GetPrivateProfileIntA("block", "y", 500, ini);
+    BLK_ON = GetPrivateProfileIntA("block", "move", 1, ini); BLK_X = GetPrivateProfileIntA("block", "x", 20, ini); COLW = GetPrivateProfileIntA("block", "col_width", 190, ini);
+    TABS_ON = GetPrivateProfileIntA("tabs", "move", 1, ini); TAB_X = GetPrivateProfileIntA("tabs", "x", 8, ini); TAB_Y = GetPrivateProfileIntA("tabs", "y", 445, ini); TAB_P = GetPrivateProfileIntA("tabs", "pitch", 32, ini);
+    FRAMES_ON = GetPrivateProfileIntA("grid", "empty_frames", 1, ini); BLK_Y = GetPrivateProfileIntA("block", "y", 500, ini);
     if (GetPrivateProfileIntA("grid", "enabled", 1, ini) == 0) { lg("disabled by ini\r\n"); return 0; }
     if (COLS < 1 || ROWS < 1 || COLS > 12 || ROWS > 12 || PX < 8 || PY < 8) { lg("bad ini values\r\n"); return 0; }
     lg("grid %dx%d x0=%d y0=%d pitch=%d,%d scale=%d%%\r\n", COLS, ROWS, X0, Y0, PX, PY, SCALE100);
