@@ -1,0 +1,116 @@
+name: Windows inventory diagnostics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inventory-diagnostics:
+    name: Build ASI and verify game.exe hook signatures
+    runs-on: windows-2025
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up 32-bit MinGW
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          update: true
+          install: mingw-w64-i686-gcc
+
+      - name: Download original game archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $archive = Join-Path $env:RUNNER_TEMP "PZ-1-3dfpfpu.zip"
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/PZ-1/3dfpfpu.zip"
+          Write-Host "Downloading public PZ-1 release asset..."
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $size = (Get-Item $archive).Length
+          Write-Host "Archive size: $size bytes"
+          "PZ_ARCHIVE=$archive" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Extract only game.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dest = Join-Path $env:RUNNER_TEMP "game"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          @'
+          import pathlib, sys, zipfile
+          archive, dest = sys.argv[1], pathlib.Path(sys.argv[2])
+          with zipfile.ZipFile(archive) as z:
+              hits = [i for i in z.infolist()
+                      if pathlib.PurePosixPath(i.filename.replace("\\", "/")).name.lower() == "game.exe"]
+              if not hits:
+                  raise SystemExit("game.exe not found in PZ-1 archive")
+              hits.sort(key=lambda i: (i.file_size, i.filename.count("/")))
+              item = hits[0]
+              target = dest / "game.exe"
+              with z.open(item) as src, target.open("wb") as out:
+                  while True:
+                      chunk = src.read(8 * 1024 * 1024)
+                      if not chunk:
+                          break
+                      out.write(chunk)
+              print(f"Extracted {item.filename} ({item.file_size} bytes)")
+          '@ | python - $env:PZ_ARCHIVE $dest
+          "GAME_EXE=$dest\game.exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Verify executable signatures
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          python tools/check_inventory_hooks.py "$env:GAME_EXE" --report artifacts/inventory-hook-check.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build diagnostic and grid ASI plugins
+        shell: msys2 {0}
+        run: |
+          set -o pipefail
+          mkdir -p out artifacts
+          {
+            gcc -m32 -O1 -Wall -shared -o out/ei_layout_probe.asi asi/layout_probe.c -static -lkernel32 -luser32 -Wl,--enable-stdcall-fixup
+            gcc -m32 -O1 -Wall -shared -o out/ei_inv_trace.asi asi/inv_trace.c -static -lkernel32 -luser32 -Wl,--enable-stdcall-fixup
+            gcc -m32 -O1 -Wall -shared -o out/ei_inv_grid.asi asi/inv_grid.c -static -lkernel32 -luser32 -Wl,--enable-stdcall-fixup
+          } 2>&1 | tee artifacts/asi-build.log
+          cp out/*.asi artifacts/
+          file out/*.asi | tee -a artifacts/asi-build.log
+
+      - name: Create test summary
+        if: always()
+        shell: pwsh
+        run: |
+          $summary = @(
+            "# Windows inventory diagnostics",
+            "",
+            "- Runner: Windows Server 2025 hosted runner",
+            "- Game: public PZ-1 release asset",
+            "- Builds: ei_layout_probe.asi, ei_inv_trace.asi, ei_inv_grid.asi",
+            "- Static signature report: artifacts/inventory-hook-check.md",
+            "",
+            "This workflow does not launch game.exe and does not inject or execute any ASI.",
+            "It verifies PE architecture/byte signatures and checks that the current ASI sources compile.",
+            "Real hook-call traces still require a game session with a loaded save and the diagnostic ASI."
+          )
+          $summary -join [Environment]::NewLine | Set-Content artifacts/README-report.txt -Encoding utf8
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-inventory-diagnostics
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 7
