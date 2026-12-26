@@ -47,7 +47,7 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/pz-game"
           curl -fL --retry 3 "https://github.com/${GITHUB_REPOSITORY}/releases/download/PZ-1/3dfpfpu.zip" -o "${RUNNER_TEMP}/pz-1.zip"
           python3 - "${RUNNER_TEMP}/pz-1.zip" "${RUNNER_TEMP}/pz-game" <<'PY'
-          import pathlib, sys, zipfile
+          import os, pathlib, sys, zipfile
           archive, dest = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]).resolve()
           with zipfile.ZipFile(archive) as z:
               for item in z.infolist():
@@ -61,7 +61,7 @@ jobs:
           hits.sort(key=lambda p: (len(p.parts), str(p).lower()))
           exe = hits[0]
           print(f"GAME_EXE={exe}")
-          with open("${GITHUB_ENV}", "a", encoding="utf-8") as f:
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
               f.write(f"GAME_EXE={exe}\n")
           PY
 
