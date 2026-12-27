@@ -24,7 +24,9 @@ jobs:
           mkdir -p /tmp/game /tmp/mod /tmp/res
           gh release download PZ-1 -R "$GITHUB_REPOSITORY" -p '*.zip' -D /tmp/rel
           for z in /tmp/rel/*.zip; do unzip -q -o "$z" -d /tmp/game || [ $? -le 1 ]; done
-          unzip -q trident_weapon_mod_v3.zip -d /tmp/mod
+          ZIP=$(ls trident_weapon_mod_v*.zip | sort -V | tail -n 1)
+          echo "Archive: $ZIP" | tee /tmp/res/version.txt
+          unzip -q "$ZIP" -d /tmp/mod
           EXE=$(find /tmp/game -type f -iname game.exe -printf '%d %p\n' | sort -n | head -n 1 | cut -d' ' -f2-)
           GAME=$(dirname "$EXE")
           echo "EXE=$EXE" >> "$GITHUB_ENV"
@@ -47,13 +49,11 @@ jobs:
                   for i in range(count):
                       _, size, _, _, n, off = struct.unpack_from('<iIIIHI', d, table + i * 22)
                       t = d[names + off:names + off + n].decode('cp1251')
-                      low = t.lower()
-                      if 'initwe' in low or 'pike' in low or 'spear' in low or (low.startswith('unhu') and 'rh' in low):
-                          found.append('%s  %d' % (t, size))
+                      found.append('%s  %d' % (t, size))
                   print('==', path, len(found))
                   print('\n'.join(sorted(found)))
           PY
-      - name: Run the game with the trident and take screenshots
+      - name: Load the test save and take screenshots
         run: |
           cp /tmp/mod/result/game.exe "$EXE"
           cp /tmp/mod/result/figures.res "$(find "$GAME" -type f -iname figures.res | head -n 1)"
@@ -63,19 +63,19 @@ jobs:
           for f in dxwrapper.dll ddraw.dll dxwrapper.ini; do
             cp "$(find /tmp/dx -type f -iname $f | head -n 1)" "$GAME/$f"
           done
-          export DISPLAY=:99
-          Xvfb :99 -screen 0 800x600x24 &
-          sleep 3
-          wineboot -u
-          (cd "$GAME" && WINEDLLOVERRIDES="ddraw=n,b" wine "$(basename "$EXE")" > /tmp/res/game.log 2>&1) &
-          for i in $(seq 1 10); do
-            sleep 12
-            import -window root -resize 640x480 /tmp/res/screen$i.png || true
-            xdotool mousemove 400 300 click 1 || true
-            xdotool key Escape || true
-            if pgrep -if game.exe > /dev/null; then echo "$i: game is running"; else echo "$i: game is not running"; fi >> /tmp/res/status.txt
-          done
-          wineserver -k || true
+          mkdir -p "$GAME/saves"
+          cp -r testdata/saves/save6 "$GAME/saves/save6"
+          export ART=/tmp/res GAME_EXE="$EXE"
+          mkdir -p /tmp/res/shots
+          source "$GITHUB_WORKSPACE/tools/wine_session/lib.sh"
+          small() { import -window root -resize 640x480 -quality 80 /tmp/res/$1.jpg || true; alive | sed "s/^/$1: /" >> /tmp/res/status.txt; }
+          start_x; wineboot -u; start_game
+          sleep 20; small 01_menu
+          click 425 243; sleep 4; small 02_load_list
+          click 210 120; sleep 1; small 03_selected
+          click 200 546; sleep 3; small 04_loading
+          for i in 05 06 07 08 09; do sleep 12; small ${i}_game; done
+          stop_all || true
       - name: Publish results to branch vm-results
         if: always()
         run: |
