@@ -9,6 +9,6 @@ start_game() {
 }
 shot() { import -window root "$ART/shots/$1.png" 2>>"$ART/shots.err"; echo "shot $1"; }
 alive() { if pgrep -f 'game.exe' >/dev/null; then echo "game alive"; else echo "GAME NOT RUNNING"; fi; }
-click() { xdotool mousemove "$1" "$2"; sleep 0.3; xdotool click 1; sleep 0.5; }
+click() { xdotool mousemove "$1" "$2"; sleep 0.3; xdotool mousemove_relative 1 1; sleep 0.2; xdotool mousedown 1; sleep 0.15; xdotool mouseup 1; sleep 0.5; }
 key() { xdotool key "$1"; sleep 0.5; }
 stop_all() { pkill -f game.exe; sleep 2; wineserver -k 2>/dev/null; kill $XPID 2>/dev/null; }
