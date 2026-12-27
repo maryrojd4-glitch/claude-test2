@@ -242,7 +242,7 @@ void __attribute__((naked)) call_quad(void* ecx, DWORD* a) {      /* cdecl-об�
 }
 
 
-void __attribute__((naked)) thiscall1(void* fn, void* ecx, DWORD a) {   /* thiscall с одним аргументом (callee чистит стек) */
+void* __attribute__((naked)) thiscall1(void* fn, void* ecx, DWORD a) {   /* thiscall с одним аргументом (callee чистит стек) */
     __asm__ volatile("movl 4(%%esp), %%edx\n movl 8(%%esp), %%ecx\n pushl 12(%%esp)\n call *%%edx\n ret\n" ::);
 }
 
