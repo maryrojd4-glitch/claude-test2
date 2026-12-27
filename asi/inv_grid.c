@@ -108,7 +108,8 @@ void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
                 lg("ALL ret=%08x batch=%08x q=%d,%d,%d,%d z10=%d uv=%d,%d,%d,%d\r\n", sp[0], ecx, (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)(*(float*)(sp + 1) * 10), (int)sp[7], (int)sp[8], (int)sp[9], (int)sp[10]);
         }
         if (FRAMES_ON && sp[0] == 0x6205A3 && ecx && !IsBadReadPtr(sp, 0x30)) {      /* подложка сетки: пустые ячейки с гербом */
-            DWORD a[10];
+            DWORD a[10], ctx = sp[-7], handle = sp[-4];   /* esi и ebx в месте вызова (pushal) */
+            /* один пакет 0x5E70E0 = один квадрат, поэтому на каждую ячейку свой пакет того же элемента */
             for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) {
                 memcpy(a, sp + 1, sizeof(a));
                 float x = (float)(X0 + PX * c) + 1.0f, y = (float)(Y0 + PY * r) + 0.5f;
@@ -116,9 +117,10 @@ void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
                 memcpy(&a[2], f, 16);
                 if (DBG >= 3 && DBG <= 5) { float z = DBG == 3 ? 7.9f : (DBG == 4 ? 9.0f : 5.0f); memcpy(&a[0], &z, 4); }
                 a[6] = 14; a[7] = 142; a[8] = 114; a[9] = 242;                            /* плитка с гербом в атласе inventory01 */
-                call_quad((void*)(size_t)ecx, a);
+                DWORD b = (DWORD)(size_t)thiscall1((void*)0x5FF3C0, (void*)(size_t)ctx, handle);
+                if (b) call_quad((void*)(size_t)b, a);
             }
-            lg("FRAMES %d quads, batch %08x\r\n", ROWS * COLS, ecx);
+            lg("FRAMES %d quads, ctx=%08x handle=%x tex=%08x\r\n", ROWS * COLS, ctx, handle, *(DWORD*)(size_t)(ecx + 0x280));
         }
         if (TABS_ON && sp[0] >= 0x620650 && sp[0] <= 0x620800 && !IsBadReadPtr(sp, 0x30)) {      /* 6 значков вкладок -> ряд под сеткой */
             static const DWORD tr[6] = {0x620650, 0x6206A4, 0x6206F8, 0x620750, 0x6207A8, 0x620800};
