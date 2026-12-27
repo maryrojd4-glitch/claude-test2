@@ -17,7 +17,7 @@ def main(src, outdir):
         res.close()
     os.makedirs(outdir, exist_ok=True)
     out = os.path.join(outdir, 'eigrid.bmp')
-    texture_io.mmp_to_image(data).convert('RGB').save(out)   # игра сначала ищет textures\\<имя>.bmp
+    texture_io.mmp_to_image(data).convert('RGB').transpose(1).save(out)   # игра сначала ищет textures\\<имя>.bmp
     print('eigrid.bmp: %d байт' % os.path.getsize(out))
 
 
