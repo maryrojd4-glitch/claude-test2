@@ -143,10 +143,11 @@ void __cdecl quad_fix(DWORD* sp, DWORD ecx) {
 }
 typedef void (__fastcall *cvt_t)(void* ecx, void* edx, POINT* p);
 int __cdecl inside_grid(DWORD self, int x, int y);
+int __cdecl inside_grid_only(DWORD self, int x, int y);
 static int WHEEL_ROWS = 0;
 int __cdecl wheel_fix(DWORD self, DWORD a2, DWORD a3, DWORD a4) {
     DWORD win = self - 0x94;
-    int inside = (win == g_win) && inside_grid(win, (int)(short)a3, (int)(short)a4);
+    int inside = (win == g_win) && inside_grid_only(win, (int)(short)a3, (int)(short)a4);
     lg("WHEEL self=%08x a2=%08x a3=%08x a4=%08x inside=%d\r\n", self, a2, a3, a4, inside);
     if (!inside) return 0;
     int delta = (short)(a2 & 0xFFFF); if (!delta) return 1;
@@ -160,12 +161,15 @@ int __cdecl wheel_fix(DWORD self, DWORD a2, DWORD a3, DWORD a4) {
     *slot = (float)b;
     return 1;
 }
+static int g_tabrect = 0;
+int __cdecl inside_grid_only(DWORD self, int x, int y) { g_tabrect = 0; int r = inside_grid(self, x, y); return r && !g_tabrect; }
 int __cdecl inside_grid(DWORD self, int x, int y) {
     if (!g_win || self != g_win || IsBadReadPtr((void*)(size_t)self, 0x200)) return 0;
     if (*(DWORD*)(self + 0xE8) == 0) return 0;
     DWORD tf = *(DWORD*)(self + 0x98); if (!tf) return 0;
     POINT p; p.x = x; p.y = y;
     ((cvt_t)(size_t)0x5F7E00)((void*)(size_t)tf, 0, &p);
+    if (TABS_ON && p.x >= TAB_X && p.x < TAB_X + 5 * TAB_P + 30 && p.y >= TAB_Y && p.y < TAB_Y + 30) { g_tabrect = 1; return 1; }   /* ряд значков вкладок */
     return p.x >= X0 && p.x < X0 + COLS * PX && p.y >= Y0 && p.y < Y0 + ROWS * PY;
 }
 
