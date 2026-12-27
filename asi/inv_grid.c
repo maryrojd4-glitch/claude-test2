@@ -141,8 +141,8 @@ void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
             g_fr_tex = load_tex(ctx_of(sp), GetFileAttributesA("textures\\eigrid.bmp") != INVALID_FILE_ATTRIBUTES ? "eigrid" : "InventoryM01");
             lg("GRIDTEX %08x scrw=%d\r\n", g_fr_tex, g_scrw);
         }
-        if (DBG == 6 && sp[0] == 0x6205a3 && !IsBadReadPtr(sp, 0x30)) {   /* разведка: другие uv левой крышки */
-            sp[7] = 142; sp[9] = 192; return;   /* uv как у правой крышки, без зеркала */
+        if (sp[0] == 0x6205a3 && !IsBadReadPtr(sp, 0x30)) {   /* левая крышка нижней полосы: узорный столбик без стрелки (стрелка вела в убранную ленту) */
+            float* q = (float*)(sp + 3); q[0] = 31.25f; q[2] = 50.0f; sp[7] = 211; sp[9] = 192; return;
         }
         if (TABS_ON && sp[0] >= 0x620650 && sp[0] <= 0x620800 && !IsBadReadPtr(sp, 0x30)) {      /* 6 значков вкладок -> ряд под сеткой */
             static const DWORD tr[6] = {0x620650, 0x6206A4, 0x6206F8, 0x620750, 0x6207A8, 0x620800};
