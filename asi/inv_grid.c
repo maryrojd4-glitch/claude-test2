@@ -12,7 +12,7 @@
 #include <string.h>
 #include <stdarg.h>
 
-static int COLS = 4, ROWS = 6, X0 = 8, Y0 = 109, PX = 48, PY = 47, SCALE100 = 50;
+static int COLS = 4, ROWS = 6, X0 = 8, Y0 = 107, PX = 48, PY = 45, SCALE100 = 50;
 static HANDLE logf = INVALID_HANDLE_VALUE;
 static volatile LONG nlog = 0;
 static void lg(const char* fmt, ...) {
@@ -27,7 +27,7 @@ static float g_cx = 0, g_cy = 0, g_f = 1;
 /* v8: перенос блока параметров (поверхность 0x1D8, 200x300) в нижнюю полосу тремя «колонками» 200x100 */
 static int BLK_ON = 1, BLK_X = 0, BLK_Y = 500, COLW = 190;
 static int COLX[4] = {52, 235, 400, 565};             /* начала 4 колонок блока (локальный x=0 колонки) */
-static int TABS_ON = 1, TAB_X = 8, TAB_Y = 445, TAB_P = 32, FRAMES_ON = 0;
+static int TABS_ON = 1, TAB_X = 8, TAB_Y = 378, TAB_P = 32, FRAMES_ON = 0;
 static volatile int g_fr_done = 0;
 static int DBG = 0;
 static DWORD g_blk = 0;
@@ -102,6 +102,11 @@ void call_quad(void* ecx, DWORD* a);
 void* thiscall1(void* fn, void* ecx, DWORD a);
 void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
     if (g_pass < 0) {
+        if (DBG == 9 && !IsBadReadPtr(sp, 0x30)) {      /* разведка: все квадраты левой панели */
+            float* q = (float*)(sp + 3);
+            if (q[0] < 210 && q[2] > 0 && q[3] > 95 && q[1] < 505)
+                lg("ALL ret=%08x batch=%08x q=%d,%d,%d,%d z10=%d uv=%d,%d,%d,%d\r\n", sp[0], ecx, (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)(*(float*)(sp + 1) * 10), (int)sp[7], (int)sp[8], (int)sp[9], (int)sp[10]);
+        }
         if (TABS_ON && sp[0] >= 0x620650 && sp[0] <= 0x620800 && !IsBadReadPtr(sp, 0x30)) {      /* 6 значков вкладок -> ряд под сеткой */
             static const DWORD tr[6] = {0x620650, 0x6206A4, 0x6206F8, 0x620750, 0x6207A8, 0x620800};
             for (int i = 0; i < 6; i++) if (sp[0] == tr[i]) {
@@ -259,6 +264,8 @@ __attribute__((naked)) void st_quad(void) {          /* 0x5E70E0 thiscall, ret 0
 }
 void __cdecl bdraw_log(DWORD self, DWORD ret) {
     if (IsBadReadPtr((void*)(size_t)self, 0x300)) return;
+    if (DBG == 9 && !IsBadReadPtr((void*)(size_t)(self + 0x280), 4) && first_time(self * 7u + ret + 0x77))
+        lg("TEX batch=%08x tex=%08x ret=%08x\r\n", self, *(DWORD*)(size_t)(self + 0x280), ret);
     return;
     if (!first_time(self * 7u + ret + 0x77)) return;
     DWORD* o = (DWORD*)(size_t)self;
@@ -368,7 +375,7 @@ static DWORD WINAPI worker(LPVOID p) {
     WHEEL_ROWS = GetPrivateProfileIntA("grid", "wheel_rows", 0, ini);
     BLK_ON = GetPrivateProfileIntA("block", "move", 1, ini); BLK_Y = GetPrivateProfileIntA("block", "y", 500, ini);
     COLX[0] = GetPrivateProfileIntA("block", "col0", 52, ini); COLX[1] = GetPrivateProfileIntA("block", "col1", 235, ini); COLX[2] = GetPrivateProfileIntA("block", "col2", 400, ini); COLX[3] = GetPrivateProfileIntA("block", "col3", 565, ini);
-    TABS_ON = GetPrivateProfileIntA("tabs", "move", 1, ini); TAB_X = GetPrivateProfileIntA("tabs", "x", 8, ini); TAB_Y = GetPrivateProfileIntA("tabs", "y", 445, ini); TAB_P = GetPrivateProfileIntA("tabs", "pitch", 32, ini);
+    TABS_ON = GetPrivateProfileIntA("tabs", "move", 1, ini); TAB_X = GetPrivateProfileIntA("tabs", "x", 8, ini); TAB_Y = GetPrivateProfileIntA("tabs", "y", 378, ini); TAB_P = GetPrivateProfileIntA("tabs", "pitch", 32, ini);
     FRAMES_ON = GetPrivateProfileIntA("grid", "empty_frames", 0, ini);
     { char e[16]; if (GetEnvironmentVariableA("INV_DBG", e, 16)) DBG = atoi(e); } BLK_Y = GetPrivateProfileIntA("block", "y", 500, ini);
     if (GetPrivateProfileIntA("grid", "enabled", 1, ini) == 0) { lg("disabled by ini\r\n"); return 0; }

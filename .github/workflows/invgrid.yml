@@ -20,9 +20,9 @@ jobs:
           cols=4
           rows=6
           x0=8
-          y0=109
+          y0=107
           pitch_x=48
-          pitch_y=47
+          pitch_y=45
           scale_percent=50
           wheel_rows=0
           empty_frames=0
@@ -36,7 +36,7 @@ jobs:
           [tabs]
           move=1
           x=8
-          y=445
+          y=378
           pitch=32
           INI
           cat > out/README.txt <<'TXT'
