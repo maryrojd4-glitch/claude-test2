@@ -142,6 +142,7 @@ void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
             float f[4] = {cx - hw, cy - hh, cx + hw, cy + hh};
             memcpy(&a[2], f, 16);
             DWORD b = (DWORD)(size_t)thiscall1((void*)0x5FF3C0, (void*)(size_t)ctx, 0);
+            static int nlog = 0; if (nlog++ < 4) lg("FRAME cell=(%d,%d) batch=%08x tex=%08x ctx=%08x rnd=%08x q=%d,%d,%d,%d z=%08x\r\n", c, r, b, tex, ctx, rnd, (int)f[0], (int)f[1], (int)f[2], (int)f[3], a[0]);
             if (!b) continue;
             call_quad((void*)(size_t)b, a);
             *(DWORD*)(size_t)(b + 0x280) = tex;
