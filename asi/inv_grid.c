@@ -28,6 +28,7 @@ static float g_cx = 0, g_cy = 0, g_f = 1;
 static int BLK_ON = 1, BLK_X = 20, BLK_Y = 500, COLW = 190;
 static int TABS_ON = 1, TAB_X = 8, TAB_Y = 445, TAB_P = 32, FRAMES_ON = 1;
 static volatile int g_fr_done = 0;
+static int DBG = 0;
 static DWORD g_blk = 0;
 static const int BAND_Y0[4] = {0, 60, 155, 250};                   /* локальные y начала четырёх колонок */
 static int band_of(int ly) { return ly < 60 ? 0 : (ly < 155 ? 1 : (ly < 250 ? 2 : 3)); }
@@ -137,9 +138,11 @@ void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
         DWORD tex = *(DWORD*)(size_t)(l1 + 8);
         DWORD a[10]; float hw = (q[2] - q[0]) * 0.5f, hh = (q[3] - q[1]) * 0.5f;
         for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) {
+            if (DBG && (r || c)) break;
             memcpy(a, sp + 1, sizeof(a));
             float cx = (float)X0 + (float)PX * (c + 0.5f), cy = (float)Y0 + (float)PY * (r + 0.5f);
             float f[4] = {cx - hw, cy - hh, cx + hw, cy + hh};
+            if (DBG) { f[0] = 300; f[1] = 200; f[2] = 500; f[3] = 400; }
             memcpy(&a[2], f, 16);
             DWORD b = (DWORD)(size_t)thiscall1((void*)0x5FF3C0, (void*)(size_t)ctx, 0);
             static int nlog = 0; if (nlog++ < 4) lg("FRAME cell=(%d,%d) batch=%08x tex=%08x ctx=%08x rnd=%08x q=%d,%d,%d,%d z=%08x\r\n", c, r, b, tex, ctx, rnd, (int)f[0], (int)f[1], (int)f[2], (int)f[3], a[0]);
@@ -147,7 +150,7 @@ void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
             call_quad((void*)(size_t)b, a);
             *(DWORD*)(size_t)(b + 0x280) = tex;
             thiscall1((void*)0x5E6D90, (void*)(size_t)b, rnd);
-            thiscall1((void*)0x5FF700, (void*)(size_t)ctx, b);
+            if (DBG != 2) thiscall1((void*)0x5FF700, (void*)(size_t)ctx, b);
         }
         static int once = 0; if (!once++) lg("FRAMES emitted %d quads into batch %08x\r\n", ROWS * COLS, ecx);
     }
@@ -363,7 +366,8 @@ static DWORD WINAPI worker(LPVOID p) {
     WHEEL_ROWS = GetPrivateProfileIntA("grid", "wheel_rows", 0, ini);
     BLK_ON = GetPrivateProfileIntA("block", "move", 1, ini); BLK_X = GetPrivateProfileIntA("block", "x", 20, ini); COLW = GetPrivateProfileIntA("block", "col_width", 190, ini);
     TABS_ON = GetPrivateProfileIntA("tabs", "move", 1, ini); TAB_X = GetPrivateProfileIntA("tabs", "x", 8, ini); TAB_Y = GetPrivateProfileIntA("tabs", "y", 445, ini); TAB_P = GetPrivateProfileIntA("tabs", "pitch", 32, ini);
-    FRAMES_ON = GetPrivateProfileIntA("grid", "empty_frames", 1, ini); BLK_Y = GetPrivateProfileIntA("block", "y", 500, ini);
+    FRAMES_ON = GetPrivateProfileIntA("grid", "empty_frames", 1, ini);
+    { char e[16]; if (GetEnvironmentVariableA("INV_DBG", e, 16)) DBG = atoi(e); } BLK_Y = GetPrivateProfileIntA("block", "y", 500, ini);
     if (GetPrivateProfileIntA("grid", "enabled", 1, ini) == 0) { lg("disabled by ini\r\n"); return 0; }
     if (COLS < 1 || ROWS < 1 || COLS > 12 || ROWS > 12 || PX < 8 || PY < 8) { lg("bad ini values\r\n"); return 0; }
     lg("grid %dx%d x0=%d y0=%d pitch=%d,%d scale=%d%%\r\n", COLS, ROWS, X0, Y0, PX, PY, SCALE100);

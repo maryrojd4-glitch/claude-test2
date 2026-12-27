@@ -12,6 +12,9 @@ on:
       plain:
         description: 'plain strip textures (1/0)'
         default: '0'
+      dbg:
+        description: 'INV_DBG env for ASI'
+        default: '0'
       save:
         description: 'testdata/saves/<name> (installed as saves/<name>)'
         default: 'save6'
@@ -182,6 +185,7 @@ jobs:
         continue-on-error: true
         env:
           SAVE_NAME: ${{ inputs.save }}
+          INV_DBG: ${{ inputs.dbg }}
         run: |
           set +e
           mkdir -p artifacts/shots
