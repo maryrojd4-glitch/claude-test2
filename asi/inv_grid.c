@@ -26,7 +26,7 @@ volatile DWORD g_win = 0;
 static float g_cx = 0, g_cy = 0, g_f = 1;
 /* v8: перенос блока параметров (поверхность 0x1D8, 200x300) в нижнюю полосу тремя «колонками» 200x100 */
 static int BLK_ON = 1, BLK_X = 20, BLK_Y = 500, COLW = 190;
-static int TABS_ON = 1, TAB_X = 8, TAB_Y = 445, TAB_P = 32, FRAMES_ON = 1;
+static int TABS_ON = 1, TAB_X = 8, TAB_Y = 445, TAB_P = 32, FRAMES_ON = 0;
 static volatile int g_fr_done = 0;
 static int DBG = 0;
 static DWORD g_blk = 0;
@@ -366,7 +366,7 @@ static DWORD WINAPI worker(LPVOID p) {
     WHEEL_ROWS = GetPrivateProfileIntA("grid", "wheel_rows", 0, ini);
     BLK_ON = GetPrivateProfileIntA("block", "move", 1, ini); BLK_X = GetPrivateProfileIntA("block", "x", 20, ini); COLW = GetPrivateProfileIntA("block", "col_width", 190, ini);
     TABS_ON = GetPrivateProfileIntA("tabs", "move", 1, ini); TAB_X = GetPrivateProfileIntA("tabs", "x", 8, ini); TAB_Y = GetPrivateProfileIntA("tabs", "y", 445, ini); TAB_P = GetPrivateProfileIntA("tabs", "pitch", 32, ini);
-    FRAMES_ON = GetPrivateProfileIntA("grid", "empty_frames", 1, ini);
+    FRAMES_ON = GetPrivateProfileIntA("grid", "empty_frames", 0, ini);
     { char e[16]; if (GetEnvironmentVariableA("INV_DBG", e, 16)) DBG = atoi(e); } BLK_Y = GetPrivateProfileIntA("block", "y", 500, ini);
     if (GetPrivateProfileIntA("grid", "enabled", 1, ini) == 0) { lg("disabled by ini\r\n"); return 0; }
     if (COLS < 1 || ROWS < 1 || COLS > 12 || ROWS > 12 || PX < 8 || PY < 8) { lg("bad ini values\r\n"); return 0; }
