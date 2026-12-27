@@ -27,10 +27,18 @@ static float g_cx = 0, g_cy = 0, g_f = 1;
 /* v8: перенос блока параметров (поверхность 0x1D8, 200x300) в нижнюю полосу тремя «колонками» 200x100 */
 static int BLK_ON = 1, BLK_X = 0, BLK_Y = 500, COLW = 190;
 static int COLX[4] = {52, 235, 400, 565};             /* начала 4 колонок блока (локальный x=0 колонки) */
-static int TABS_ON = 1, TAB_X = 8, TAB_Y = 378, TAB_P = 32, FRAMES_ON = 1;
+static int TABS_ON = 1, TAB_X = 6, TAB_Y = 378, TAB_P = 31, FRAMES_ON = 1;
 static volatile int g_fr_done = 0;
 static DWORD g_fr_ctx = 0, g_fr_handle = 0, g_fr_tab = 0, g_fr_args[10];
 static int g_fr_pending = 0;
+static DWORD g_fr_tex = 0;
+static int g_scrw = 1024;                                       /* ширина экрана (из полноэкранной поверхности) */
+static void* g_retq = 0;
+static float tab_size(void) {                                   /* 40 текселей значка = 40 пикселей экрана */
+    float s = 40.0f * 800.0f / (float)g_scrw;
+    if (DBG == 7) return 40.0f;
+    return s < 30.0f ? 30.0f : (s > 31.25f ? 31.25f : s);
+}
 static int DBG = 0;
 static DWORD g_blk = 0;
 static const int BAND_Y0[4] = {0, 60, 155, 250};                   /* локальные y начала четырёх колонок */
@@ -102,7 +110,24 @@ static int first_time(DWORD key) {          /* журнал: каждая уни
 }
 void call_quad(void* ecx, DWORD* a);
 void* thiscall1(void* fn, void* ecx, DWORD a);
+void thiscall3(void* fn, void* ecx, const char* a, int b, int c);
+static DWORD ctx_of(DWORD* sp) { return sp[-7]; }               /* esi в месте вызова (pushal) */
+static DWORD load_tex(DWORD ctx, const char* name) {            /* 0x5FEF20: элемент.добавить текстуру по имени */
+    if (!ctx || IsBadReadPtr((void*)(size_t)(ctx + 0xF8), 12)) return 0;
+    int n0 = *(int*)(size_t)(ctx + 0xFC);
+    thiscall3((void*)0x5FEF20, (void*)(size_t)ctx, name, 3, 0);
+    int n = *(int*)(size_t)(ctx + 0xFC);
+    DWORD* list = (DWORD*)(size_t)*(DWORD*)(size_t)(ctx + 0xF8);
+    if (n != n0 + 1 || n > 64 || IsBadReadPtr(list, n * 4)) return 0;
+    return list[n - 1];
+}
 void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
+    if (DBG == 9 && !IsBadReadPtr(sp, 0x30)) {
+        float* q = (float*)(sp + 3);
+        DWORD key = sp[0] * 31u + (DWORD)(int)q[0] * 7u + (DWORD)(int)q[1] * 131u + sp[7] * 1009u + sp[8] * 17u;
+        if (q[0] < 60 && q[3] > 505 && q[1] < 600 && first_time(key))
+            lg("LEFT ret=%08x batch=%08x q=%d,%d,%d,%d uv=%d,%d,%d,%d pass=%d\r\n", sp[0], ecx, (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)sp[7], (int)sp[8], (int)sp[9], (int)sp[10], g_pass);
+    }
     if (g_pass < 0) {
         if (DBG == 9 && !IsBadReadPtr(sp, 0x30)) {      /* разведка: все квадраты левой панели */
             float* q = (float*)(sp + 3);
@@ -112,12 +137,16 @@ void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
         if (FRAMES_ON && sp[0] == 0x620800 && ecx && !IsBadReadPtr(sp, 0x30)) {      /* подложка сетки: запоминаем элемент, создаём позже */
             g_fr_ctx = sp[-7]; g_fr_handle = sp[-4]; g_fr_tab = ecx;               /* esi и ebx в месте вызова (pushal) */
             memcpy(g_fr_args, sp + 1, 40); g_fr_pending = 1;
+            g_fr_tex = load_tex(ctx_of(sp), "eigrid");                        /* textures\\eigrid.mmp рядом с игрой */
+            if (!g_fr_tex) g_fr_tex = load_tex(ctx_of(sp), "InventoryM01");
+            lg("GRIDTEX %08x scrw=%d\r\n", g_fr_tex, g_scrw);
         }
         if (TABS_ON && sp[0] >= 0x620650 && sp[0] <= 0x620800 && !IsBadReadPtr(sp, 0x30)) {      /* 6 значков вкладок -> ряд под сеткой */
             static const DWORD tr[6] = {0x620650, 0x6206A4, 0x6206F8, 0x620750, 0x6207A8, 0x620800};
             for (int i = 0; i < 6; i++) if (sp[0] == tr[i]) {
                 float* q = (float*)(sp + 3);
-                q[0] = (float)(TAB_X + TAB_P * i); q[2] = q[0] + 30.0f; q[1] = (float)TAB_Y; q[3] = q[1] + 30.0f;
+                float sz = tab_size();
+                q[0] = (float)TAB_X + 0.25f + sz * (float)i; q[2] = q[0] + sz; q[1] = (float)TAB_Y + 0.125f; q[3] = q[1] + sz;
                 lg("MOVETAB quad %d -> %d,%d\r\n", i, TAB_X + TAB_P * i, TAB_Y);
             }
             return;
@@ -171,7 +200,7 @@ int __cdecl inside_grid(DWORD self, int x, int y) {
     DWORD tf = *(DWORD*)(self + 0x98); if (!tf) return 0;
     POINT p; p.x = x; p.y = y;
     ((cvt_t)(size_t)0x5F7E00)((void*)(size_t)tf, 0, &p);
-    if (TABS_ON && p.x >= TAB_X && p.x < TAB_X + 5 * TAB_P + 30 && p.y >= TAB_Y && p.y < TAB_Y + 30) { g_tabrect = 1; return 1; }   /* ряд значков вкладок */
+    if (TABS_ON && p.x >= TAB_X && p.x < TAB_X + 5 * TAB_P + 31 && p.y >= TAB_Y && p.y < TAB_Y + 31) { g_tabrect = 1; return 1; }   /* ряд значков вкладок */
     return p.x >= X0 && p.x < X0 + COLS * PX && p.y >= Y0 && p.y < Y0 + ROWS * PY;
 }
 
@@ -214,7 +243,7 @@ void __cdecl area_log(DWORD ecx, DWORD* sp) {
     if (ret < 0x620380 || ret >= 0x620960 || IsBadReadPtr(sp, 20)) return;
     if (TABS_ON) {
         static const DWORD ar[6] = {0x62047e, 0x62049d, 0x6204bc, 0x6204e2, 0x620508, 0x62052e};
-        for (int i = 0; i < 6; i++) if (ret == ar[i]) { sp[1] = TAB_X + TAB_P * i; sp[2] = TAB_Y; sp[3] = TAB_X + TAB_P * i + 30; sp[4] = TAB_Y + 30; }
+        for (int i = 0; i < 6; i++) if (ret == ar[i]) { sp[1] = TAB_X + TAB_P * i; sp[2] = TAB_Y; sp[3] = TAB_X + TAB_P * i + 31; sp[4] = TAB_Y + 31; }
     }
     if (!first_time(ret * 11u + 0x9900000u)) return;
     lg("AREA ecx=%08x ret=%08x x1=%d y1=%d x2=%d y2=%d\r\n", ecx, ret, (int)sp[1], (int)sp[2], (int)sp[3], (int)sp[4]);
@@ -237,6 +266,10 @@ void* __attribute__((naked)) thiscall1(void* fn, void* ecx, DWORD a) {   /* this
     __asm__ volatile("movl 4(%%esp), %%edx\n movl 8(%%esp), %%ecx\n pushl 12(%%esp)\n call *%%edx\n ret\n" ::);
 }
 
+void __attribute__((naked)) thiscall3(void* fn, void* ecx, const char* a, int b, int c) {
+    __asm__ volatile("movl 4(%%esp), %%edx\n movl 8(%%esp), %%ecx\n pushl 20(%%esp)\n pushl 20(%%esp)\n pushl 20(%%esp)\n call *%%edx\n ret\n" ::);
+}
+
 /* ---------- заглушки ---------- */
 __attribute__((naked)) void st_quad(void) {          /* 0x5E70E0 thiscall, ret 0x28 */
     __asm__ volatile(
@@ -244,7 +277,8 @@ __attribute__((naked)) void st_quad(void) {          /* 0x5E70E0 thiscall, ret 0
         "jmp *_tr_quad\n" ::);
 }
 static void frames_create(DWORD item_batch) {
-    DWORD tex = *(DWORD*)(size_t)(item_batch + 0x280), ctx = g_fr_ctx;
+    DWORD tex = g_fr_tex, ctx = g_fr_ctx;
+    (void)item_batch;
     if (!tex || !ctx || IsBadReadPtr((void*)(size_t)(ctx + 0x108), 8)) return;
     DWORD* list = (DWORD*)(size_t)*(DWORD*)(size_t)(ctx + 0x108);
     int n = *(int*)(size_t)(ctx + 0x10C), found = 0;
@@ -256,9 +290,9 @@ static void frames_create(DWORD item_batch) {
     for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) {
         DWORD a[10]; memcpy(a, g_fr_args, 40);
         float x = (float)(X0 + PX * c) + 1.0f, y = (float)(Y0 + PY * r) + 0.5f;
-        float f[4] = {x, y, x + (float)PX - 2.0f, y + (float)PY - 1.0f}, z = 7.9f;   /* позади предметов, перед фоном панели */
+        float f[4] = {x, y, x + (float)PX - 2.0f, y + (float)PY - 1.0f}, z = 7.8f;   /* на уровне кромки панели (7.8), иначе она закрывает верхний ряд */
         memcpy(&a[2], f, 16); memcpy(&a[0], &z, 4);
-        a[6] = 16; a[7] = 144; a[8] = 112; a[9] = 240;                             /* ячейка campslots (v в игре снизу вверх) */
+        a[6] = 16; a[7] = 16; a[8] = 112; a[9] = 112;                               /* плитка с узлом (v в игре снизу вверх) */
         DWORD b = (DWORD)(size_t)thiscall1((void*)0x5FF3C0, (void*)(size_t)ctx, g_fr_handle);
         if (!b) continue;
         call_quad((void*)(size_t)b, a);
@@ -281,6 +315,7 @@ __attribute__((naked)) void st_bdraw(void) {         /* 0x5E6D90 thiscall ecx=ba
 }
 void __cdecl blit_log(DWORD self, DWORD ret) {
     if (IsBadReadPtr((void*)(size_t)self, 0x40)) return;
+    { DWORD* w = (DWORD*)(size_t)self; if (w[9] == 0 && w[10] == 0 && (int)w[11] >= 640 && (int)w[12] >= 480 && w[3] == 4) g_scrw = (int)w[11]; }
     if (!first_time(self * 13u + 0x51)) return;
     DWORD* o = (DWORD*)(size_t)self;
     lg("BLIT surf=%08x ret=%08x rect=%d,%d,%d,%d flags=%x w=%d h=%d\r\n", self, ret, (int)o[9], (int)o[10], (int)o[11], (int)o[12], o[3], (int)o[5], (int)o[6]);
@@ -380,7 +415,7 @@ static DWORD WINAPI worker(LPVOID p) {
     WHEEL_ROWS = GetPrivateProfileIntA("grid", "wheel_rows", 0, ini);
     BLK_ON = GetPrivateProfileIntA("block", "move", 1, ini); BLK_Y = GetPrivateProfileIntA("block", "y", 500, ini);
     COLX[0] = GetPrivateProfileIntA("block", "col0", 52, ini); COLX[1] = GetPrivateProfileIntA("block", "col1", 235, ini); COLX[2] = GetPrivateProfileIntA("block", "col2", 400, ini); COLX[3] = GetPrivateProfileIntA("block", "col3", 565, ini);
-    TABS_ON = GetPrivateProfileIntA("tabs", "move", 1, ini); TAB_X = GetPrivateProfileIntA("tabs", "x", 8, ini); TAB_Y = GetPrivateProfileIntA("tabs", "y", 378, ini); TAB_P = GetPrivateProfileIntA("tabs", "pitch", 32, ini);
+    TABS_ON = GetPrivateProfileIntA("tabs", "move", 1, ini); TAB_X = GetPrivateProfileIntA("tabs", "x", 6, ini); TAB_Y = GetPrivateProfileIntA("tabs", "y", 378, ini); TAB_P = GetPrivateProfileIntA("tabs", "pitch", 31, ini);
     FRAMES_ON = GetPrivateProfileIntA("grid", "empty_frames", 1, ini);
     { char e[16]; if (GetEnvironmentVariableA("INV_DBG", e, 16)) DBG = atoi(e); } BLK_Y = GetPrivateProfileIntA("block", "y", 500, ini);
     if (GetPrivateProfileIntA("grid", "enabled", 1, ini) == 0) { lg("disabled by ini\r\n"); return 0; }

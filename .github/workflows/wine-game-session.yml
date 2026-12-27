@@ -154,6 +154,14 @@ jobs:
           cp -r "testdata/saves/${{ inputs.save }}" "$G/saves/${{ inputs.save }}"
           ls -la "$G/saves" "$G/saves/${{ inputs.save }}"
 
+      - name: Grid texture (loose file)
+        shell: bash
+        run: |
+          set -euxo pipefail
+          G="$(dirname "$GAME_EXE")"
+          D="$(find "$G" -maxdepth 1 -iname textures -type d | head -1)"; D="${D:-$G/Textures}"
+          python3 tools/extract_grid_texture.py "$(find "$G/Res" -iname textures.res | head -1)" "$D"
+
       - name: Optional tinted camp textures
         if: ${{ inputs.tint == '1' }}
         shell: bash
