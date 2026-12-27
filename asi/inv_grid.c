@@ -29,8 +29,8 @@ static int BLK_ON = 1, BLK_X = 0, BLK_Y = 500, COLW = 190;
 static int COLX[4] = {52, 235, 400, 565};             /* начала 4 колонок блока (локальный x=0 колонки) */
 static int TABS_ON = 1, TAB_X = 8, TAB_Y = 378, TAB_P = 32, FRAMES_ON = 1;
 static volatile int g_fr_done = 0;
-static DWORD g_fb[96], g_fa[96][10], g_fr_tex0 = 0;
-static int g_nfb = 0, g_fr_pending = 0;
+static DWORD g_fr_ctx = 0, g_fr_handle = 0, g_fr_tab = 0, g_fr_args[10];
+static int g_fr_pending = 0;
 static int DBG = 0;
 static DWORD g_blk = 0;
 static const int BAND_Y0[4] = {0, 60, 155, 250};                   /* локальные y начала четырёх колонок */
@@ -109,23 +109,9 @@ void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
             if ((q[0] < 210 && q[2] > 0 && q[3] > 95 && q[1] < 505) || q[3] > 505)
                 lg("ALL ret=%08x batch=%08x q=%d,%d,%d,%d z10=%d uv=%d,%d,%d,%d\r\n", sp[0], ecx, (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)(*(float*)(sp + 1) * 10), (int)sp[7], (int)sp[8], (int)sp[9], (int)sp[10]);
         }
-        if (FRAMES_ON && sp[0] == 0x620800 && ecx && !IsBadReadPtr(sp, 0x30)) {      /* подложка сетки: после всех спрайтов set_layout */
-            DWORD ctx = sp[-7], handle = sp[-4];                                   /* esi и ebx в месте вызова (pushal) */
-            g_nfb = 0; g_fr_pending = 0;
-            for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS && g_nfb < 96; c++) {
-                DWORD* a = g_fa[g_nfb]; memcpy(a, sp + 1, 40);
-                float x = (float)(X0 + PX * c) + 1.0f, y = (float)(Y0 + PY * r) + 0.5f;
-                float f[4] = {x, y, x + (float)PX - 2.0f, y + (float)PY - 1.0f}, z = 9.0f;   /* пока не известна текстура campslots, прячем за фоном */
-                memcpy(&a[2], f, 16); memcpy(&a[0], &z, 4);
-                a[6] = 16; a[7] = 144; a[8] = 112; a[9] = 240;                     /* ячейка campslots (v в игре снизу вверх) */
-                DWORD b = (DWORD)(size_t)thiscall1((void*)0x5FF3C0, (void*)(size_t)ctx, handle);
-                if (!b) continue;
-                call_quad((void*)(size_t)b, a);
-                g_fr_tex0 = *(DWORD*)(size_t)(b + 0x280);
-                g_fb[g_nfb++] = b;
-            }
-            g_fr_pending = g_nfb > 0;
-            lg("FRAMES %d quads, ctx=%08x\r\n", g_nfb, ctx);
+        if (FRAMES_ON && sp[0] == 0x620800 && ecx && !IsBadReadPtr(sp, 0x30)) {      /* подложка сетки: запоминаем элемент, создаём позже */
+            g_fr_ctx = sp[-7]; g_fr_handle = sp[-4]; g_fr_tab = ecx;               /* esi и ebx в месте вызова (pushal) */
+            memcpy(g_fr_args, sp + 1, 40); g_fr_pending = 1;
         }
         if (TABS_ON && sp[0] >= 0x620650 && sp[0] <= 0x620800 && !IsBadReadPtr(sp, 0x30)) {      /* 6 значков вкладок -> ряд под сеткой */
             static const DWORD tr[6] = {0x620650, 0x6206A4, 0x6206F8, 0x620750, 0x6207A8, 0x620800};
@@ -257,22 +243,31 @@ __attribute__((naked)) void st_quad(void) {          /* 0x5E70E0 thiscall, ret 0
         "pushal\n leal 32(%%esp), %%eax\n pushl %%ebp\n pushl %%ecx\n pushl %%eax\n call _quad_fix\n addl $12, %%esp\n popal\n"
         "jmp *_tr_quad\n" ::);
 }
-static void frames_retarget(DWORD item_batch) {
-    DWORD tex = *(DWORD*)(size_t)(item_batch + 0x280);
-    if (!tex) return;
+static void frames_create(DWORD item_batch) {
+    DWORD tex = *(DWORD*)(size_t)(item_batch + 0x280), ctx = g_fr_ctx;
+    if (!tex || !ctx || IsBadReadPtr((void*)(size_t)(ctx + 0x108), 8)) return;
+    DWORD* list = (DWORD*)(size_t)*(DWORD*)(size_t)(ctx + 0x108);
+    int n = *(int*)(size_t)(ctx + 0x10C), found = 0;
+    if (n <= 0 || n > 4096 || IsBadReadPtr(list, n * 4)) return;
+    for (int i = 0; i < n; i++) if (list[i] == g_fr_tab) found = 1;
     g_fr_pending = 0;
-    float z = 7.9f;                                        /* позади предметов, перед фоном панели */
-    for (int i = 0; i < g_nfb; i++) {
-        DWORD b = g_fb[i];
-        if (IsBadWritePtr((void*)(size_t)b, 0x284) || *(DWORD*)(size_t)(b + 0x280) != g_fr_tex0) return;
-        memcpy(&g_fa[i][0], &z, 4);
-        call_quad((void*)(size_t)b, g_fa[i]);
-        *(DWORD*)(size_t)(b + 0x280) = tex;
+    if (!found) return;                                     /* экран уже закрыт */
+    int made = 0;
+    for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) {
+        DWORD a[10]; memcpy(a, g_fr_args, 40);
+        float x = (float)(X0 + PX * c) + 1.0f, y = (float)(Y0 + PY * r) + 0.5f;
+        float f[4] = {x, y, x + (float)PX - 2.0f, y + (float)PY - 1.0f}, z = 7.9f;   /* позади предметов, перед фоном панели */
+        memcpy(&a[2], f, 16); memcpy(&a[0], &z, 4);
+        a[6] = 16; a[7] = 144; a[8] = 112; a[9] = 240;                             /* ячейка campslots (v в игре снизу вверх) */
+        DWORD b = (DWORD)(size_t)thiscall1((void*)0x5FF3C0, (void*)(size_t)ctx, g_fr_handle);
+        if (!b) continue;
+        call_quad((void*)(size_t)b, a);
+        *(DWORD*)(size_t)(b + 0x280) = tex; made++;
     }
-    lg("FRAMES textured %d, tex=%08x\r\n", g_nfb, tex);
+    lg("FRAMES %d quads, ctx=%08x (спрайтов было %d), tex=%08x\r\n", made, ctx, n, tex);
 }
 void __cdecl bdraw_log(DWORD self, DWORD ret) {
-    if (g_fr_pending && ret == 0x5ED1F2 && !IsBadReadPtr((void*)(size_t)self, 0x284)) frames_retarget(self);
+    if (g_fr_pending && ret == 0x5ED1F2 && !IsBadReadPtr((void*)(size_t)self, 0x284)) frames_create(self);
     if (IsBadReadPtr((void*)(size_t)self, 0x300)) return;
     if (DBG == 9 && !IsBadReadPtr((void*)(size_t)(self + 0x280), 4) && first_time(self * 7u + ret + 0x77))
         lg("TEX batch=%08x tex=%08x ret=%08x\r\n", self, *(DWORD*)(size_t)(self + 0x280), ret);
