@@ -27,7 +27,7 @@ static float g_cx = 0, g_cy = 0, g_f = 1;
 /* v8: перенос блока параметров (поверхность 0x1D8, 200x300) в нижнюю полосу тремя «колонками» 200x100 */
 static int BLK_ON = 1, BLK_X = 0, BLK_Y = 500, COLW = 190;
 static int COLX[4] = {52, 235, 400, 565};             /* начала 4 колонок блока (локальный x=0 колонки) */
-static int TABS_ON = 1, TAB_X = 8, TAB_Y = 378, TAB_P = 32, FRAMES_ON = 0;
+static int TABS_ON = 1, TAB_X = 8, TAB_Y = 378, TAB_P = 32, FRAMES_ON = 1;
 static volatile int g_fr_done = 0;
 static int DBG = 0;
 static DWORD g_blk = 0;
@@ -104,8 +104,21 @@ void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
     if (g_pass < 0) {
         if (DBG == 9 && !IsBadReadPtr(sp, 0x30)) {      /* разведка: все квадраты левой панели */
             float* q = (float*)(sp + 3);
-            if (q[0] < 210 && q[2] > 0 && q[3] > 95 && q[1] < 505)
+            if ((q[0] < 210 && q[2] > 0 && q[3] > 95 && q[1] < 505) || q[3] > 505)
                 lg("ALL ret=%08x batch=%08x q=%d,%d,%d,%d z10=%d uv=%d,%d,%d,%d\r\n", sp[0], ecx, (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)(*(float*)(sp + 1) * 10), (int)sp[7], (int)sp[8], (int)sp[9], (int)sp[10]);
+        }
+        if (FRAMES_ON && sp[0] == 0x6205A3 && ecx && !IsBadReadPtr(sp, 0x30)) {      /* подложка сетки: пустые ячейки с гербом */
+            DWORD a[10];
+            for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) {
+                memcpy(a, sp + 1, sizeof(a));
+                float x = (float)(X0 + PX * c) + 1.0f, y = (float)(Y0 + PY * r) + 0.5f;
+                float f[4] = {x, y, x + (float)PX - 2.0f, y + (float)PY - 1.0f};
+                memcpy(&a[2], f, 16);
+                if (DBG >= 3 && DBG <= 5) { float z = DBG == 3 ? 7.9f : (DBG == 4 ? 9.0f : 5.0f); memcpy(&a[0], &z, 4); }
+                a[6] = 14; a[7] = 142; a[8] = 114; a[9] = 242;                            /* плитка с гербом в атласе inventory01 */
+                call_quad((void*)(size_t)ecx, a);
+            }
+            lg("FRAMES %d quads, batch %08x\r\n", ROWS * COLS, ecx);
         }
         if (TABS_ON && sp[0] >= 0x620650 && sp[0] <= 0x620800 && !IsBadReadPtr(sp, 0x30)) {      /* 6 значков вкладок -> ряд под сеткой */
             static const DWORD tr[6] = {0x620650, 0x6206A4, 0x6206F8, 0x620750, 0x6207A8, 0x620800};
@@ -136,31 +149,6 @@ void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
     float* q = (float*)(sp + 3);
     q[0] = g_cx + (q[0] - g_cx) * g_f; q[2] = g_cx + (q[2] - g_cx) * g_f;
     q[1] = g_cy + (q[1] - g_cy) * g_f; q[3] = g_cy + (q[3] - g_cy) * g_f;
-    if (sp[0] == 0x5ED1D5 && FRAMES_ON && !g_fr_done && g_pass == 0 && ecx && ebp > 0x10000 && !IsBadReadPtr((void*)(size_t)(ebp - 0x10), 32)) {
-        /* подложка: рамка ячейки для ВСЕХ ячеек сетки. Каждая рамка = свой пакет (как в коде предмета: 0x5FF3C0 -> 0x5E70E0 -> 0x5E6D90 -> 0x5FF700) */
-        g_fr_done = 1;
-        DWORD ctx = *(DWORD*)(size_t)(ebp - 0x10), rnd = *(DWORD*)(size_t)(ebp + 8);
-        if (!ctx || IsBadReadPtr((void*)(size_t)ctx, 0x100)) return;
-        DWORD l1 = *(DWORD*)(size_t)(ctx + 0xF8); if (!l1 || IsBadReadPtr((void*)(size_t)l1, 16)) return;
-        DWORD tex = *(DWORD*)(size_t)(l1 + 8);
-        DWORD a[10]; float hw = (q[2] - q[0]) * 0.5f, hh = (q[3] - q[1]) * 0.5f;
-        for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) {
-            if (DBG && (r || c)) break;
-            memcpy(a, sp + 1, sizeof(a));
-            float cx = (float)X0 + (float)PX * (c + 0.5f), cy = (float)Y0 + (float)PY * (r + 0.5f);
-            float f[4] = {cx - hw, cy - hh, cx + hw, cy + hh};
-            if (DBG) { f[0] = 300; f[1] = 200; f[2] = 500; f[3] = 400; }
-            memcpy(&a[2], f, 16);
-            DWORD b = (DWORD)(size_t)thiscall1((void*)0x5FF3C0, (void*)(size_t)ctx, 0);
-            static int nlog = 0; if (nlog++ < 4) lg("FRAME cell=(%d,%d) batch=%08x tex=%08x ctx=%08x rnd=%08x q=%d,%d,%d,%d z=%08x\r\n", c, r, b, tex, ctx, rnd, (int)f[0], (int)f[1], (int)f[2], (int)f[3], a[0]);
-            if (!b) continue;
-            call_quad((void*)(size_t)b, a);
-            *(DWORD*)(size_t)(b + 0x280) = tex;
-            thiscall1((void*)0x5E6D90, (void*)(size_t)b, rnd);
-            if (DBG != 2) thiscall1((void*)0x5FF700, (void*)(size_t)ctx, b);
-        }
-        static int once = 0; if (!once++) lg("FRAMES emitted %d quads into batch %08x\r\n", ROWS * COLS, ecx);
-    }
 }
 typedef void (__fastcall *cvt_t)(void* ecx, void* edx, POINT* p);
 int __cdecl inside_grid(DWORD self, int x, int y);
@@ -376,7 +364,7 @@ static DWORD WINAPI worker(LPVOID p) {
     BLK_ON = GetPrivateProfileIntA("block", "move", 1, ini); BLK_Y = GetPrivateProfileIntA("block", "y", 500, ini);
     COLX[0] = GetPrivateProfileIntA("block", "col0", 52, ini); COLX[1] = GetPrivateProfileIntA("block", "col1", 235, ini); COLX[2] = GetPrivateProfileIntA("block", "col2", 400, ini); COLX[3] = GetPrivateProfileIntA("block", "col3", 565, ini);
     TABS_ON = GetPrivateProfileIntA("tabs", "move", 1, ini); TAB_X = GetPrivateProfileIntA("tabs", "x", 8, ini); TAB_Y = GetPrivateProfileIntA("tabs", "y", 378, ini); TAB_P = GetPrivateProfileIntA("tabs", "pitch", 32, ini);
-    FRAMES_ON = GetPrivateProfileIntA("grid", "empty_frames", 0, ini);
+    FRAMES_ON = GetPrivateProfileIntA("grid", "empty_frames", 1, ini);
     { char e[16]; if (GetEnvironmentVariableA("INV_DBG", e, 16)) DBG = atoi(e); } BLK_Y = GetPrivateProfileIntA("block", "y", 500, ini);
     if (GetPrivateProfileIntA("grid", "enabled", 1, ini) == 0) { lg("disabled by ini\r\n"); return 0; }
     if (COLS < 1 || ROWS < 1 || COLS > 12 || ROWS > 12 || PX < 8 || PY < 8) { lg("bad ini values\r\n"); return 0; }
