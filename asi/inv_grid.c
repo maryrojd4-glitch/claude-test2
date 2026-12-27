@@ -28,6 +28,7 @@ static float g_cx = 0, g_cy = 0, g_f = 1;
 static int BLK_ON = 1, BLK_X = 0, BLK_Y = 500, COLW = 190;
 static int COLX[4] = {52, 235, 400, 565};             /* начала 4 колонок блока (локальный x=0 колонки) */
 static int TABS_ON = 1, TAB_X = 6, TAB_Y = 378, TAB_P = 31, FRAMES_ON = 1;
+static int DBG = 0;
 static volatile int g_fr_done = 0;
 static DWORD g_fr_ctx = 0, g_fr_handle = 0, g_fr_tab = 0, g_fr_args[10];
 static int g_fr_pending = 0;
@@ -39,7 +40,6 @@ static float tab_size(void) {                                   /* 40 тексе
     if (DBG == 7) return 40.0f;
     return s < 30.0f ? 30.0f : (s > 31.25f ? 31.25f : s);
 }
-static int DBG = 0;
 static DWORD g_blk = 0;
 static const int BAND_Y0[4] = {0, 60, 155, 250};                   /* локальные y начала четырёх колонок */
 static int band_of(int ly) { return ly < 60 ? 0 : (ly < 155 ? 1 : (ly < 250 ? 2 : 3)); }
