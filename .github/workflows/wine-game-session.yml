@@ -160,6 +160,7 @@ jobs:
           set -euxo pipefail
           G="$(dirname "$GAME_EXE")"
           D="$(find "$G" -maxdepth 1 -iname textures -type d | head -1)"; D="${D:-$G/Textures}"
+          pip install Pillow numpy
           python3 tools/extract_grid_texture.py "$(find "$G/Res" -iname textures.res | head -1)" "$D"
 
       - name: Optional tinted camp textures
