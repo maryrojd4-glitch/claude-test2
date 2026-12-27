@@ -25,7 +25,8 @@ volatile int g_pass = -1, g_call = 0;
 volatile DWORD g_win = 0;
 static float g_cx = 0, g_cy = 0, g_f = 1;
 /* v8: перенос блока параметров (поверхность 0x1D8, 200x300) в нижнюю полосу тремя «колонками» 200x100 */
-static int BLK_ON = 1, BLK_X = 20, BLK_Y = 500, COLW = 190;
+static int BLK_ON = 1, BLK_X = 0, BLK_Y = 500, COLW = 190;
+static int COLX[4] = {52, 235, 400, 565};             /* начала 4 колонок блока (локальный x=0 колонки) */
 static int TABS_ON = 1, TAB_X = 8, TAB_Y = 445, TAB_P = 32, FRAMES_ON = 0;
 static volatile int g_fr_done = 0;
 static int DBG = 0;
@@ -113,10 +114,10 @@ void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
         if (BLK_ON && sp[0] >= 0x622EA0 && sp[0] < 0x623180 && !IsBadReadPtr(sp, 0x30)) {      /* 12 спрайтов блока параметров при создании */
             float* q = (float*)(sp + 3);
             int b = band_of((int)q[1] - 100);
-            float dx = (float)(BLK_X + COLW * b), dy = (float)(BLK_Y - 100 - BAND_Y0[b]) ;
+            float dx = (float)COLX[b], dy = (float)(BLK_Y - 100 - BAND_Y0[b]) ;
             lg("MOVEQ ret=%08x band=%d (%d,%d)->(%d,%d)\r\n", sp[0], b, (int)q[0], (int)q[1], (int)(q[0] + dx), (int)(q[1] + dy));
             q[0] += dx; q[2] += dx; q[1] += dy; q[3] += dy;
-            if (DBG >= 3 && (sp[0] == 0x622f25 || sp[0] == 0x622f63)) { float z = DBG == 3 ? 1.0f : (DBG == 4 ? 3.5f : 9.0f); *(float*)(sp + 1) = z; lg("DBG plate z=%d\r\n", (int)(z * 10)); }
+            if (sp[0] == 0x622f25 || sp[0] == 0x622f63) *(float*)(sp + 1) = 3.5f;   /* плашка имени: z между краевой крышкой (3) и полосой (иначе её скрывает камень полосы) */
             return;
         }
         if (((sp[0] >= 0x620380 && sp[0] < 0x620960) || (sp[0] >= 0x622000 && sp[0] < 0x626400) || (sp[0] >= 0x5ee000 && sp[0] < 0x5ef000)) && !IsBadReadPtr(sp, 0x30)) {       /* проба: все плоские квадраты вне сетки */
@@ -205,7 +206,7 @@ void __cdecl text_fix(DWORD ecx, DWORD* sp) {
     if (!o || IsBadReadPtr(o, 16)) return;
     if (!BLK_ON || !g_blk || ecx != g_blk) { if (first_time(ret * 3u + 0x3300001u)) lg("TEXT-OTHER ret=%08x ecx=%08x blk=%08x\r\n", ret, ecx, g_blk); return; }
     int b = band_of(o[1]);
-    r[0] = o[0] + COLW * b; r[1] = o[1] - BAND_Y0[b]; r[2] = o[2] + COLW * b; r[3] = o[3] - BAND_Y0[b];
+    r[0] = o[0] + COLX[b]; r[1] = o[1] - BAND_Y0[b]; r[2] = o[2] + COLX[b]; r[3] = o[3] - BAND_Y0[b];
     if (first_time(ret * 3u + 0x3300000u + (DWORD)o[1] * 977u)) lg("MOVET ret=%08x band=%d (%d,%d,%d,%d)->(%d,%d,%d,%d)\r\n", ret, b, o[0], o[1], o[2], o[3], r[0], r[1], r[2], r[3]);
     sp[2] = (DWORD)(size_t)r;
 }
@@ -214,7 +215,7 @@ void __cdecl surf_fix(DWORD ecx, DWORD* sp) {
     if (!BLK_ON) return;
     if (sp[2] != 0 || sp[3] != 100 || sp[4] != 200 || sp[5] != 400) { lg("SURF block: unexpected rect, not moved\r\n"); return; }
     g_blk = ecx;
-    sp[2] = BLK_X; sp[3] = BLK_Y; sp[4] = BLK_X + 4 * COLW; sp[5] = BLK_Y + 100;
+    sp[2] = 0; sp[3] = BLK_Y; sp[4] = 800; sp[5] = BLK_Y + 100;
     lg("SURF block %08x moved to %d,%d,%d,%d\r\n", ecx, (int)sp[2], (int)sp[3], (int)sp[4], (int)sp[5]);
 }
 __attribute__((naked)) void st_surf(void) {          /* 0x5FCC00 (проба) */
@@ -365,7 +366,8 @@ static DWORD WINAPI worker(LPVOID p) {
     PX = GetPrivateProfileIntA("grid", "pitch_x", PX, ini); PY = GetPrivateProfileIntA("grid", "pitch_y", PY, ini);
     SCALE100 = GetPrivateProfileIntA("grid", "scale_percent", SCALE100, ini);
     WHEEL_ROWS = GetPrivateProfileIntA("grid", "wheel_rows", 0, ini);
-    BLK_ON = GetPrivateProfileIntA("block", "move", 1, ini); BLK_X = GetPrivateProfileIntA("block", "x", 20, ini); COLW = GetPrivateProfileIntA("block", "col_width", 190, ini);
+    BLK_ON = GetPrivateProfileIntA("block", "move", 1, ini); BLK_Y = GetPrivateProfileIntA("block", "y", 500, ini);
+    COLX[0] = GetPrivateProfileIntA("block", "col0", 52, ini); COLX[1] = GetPrivateProfileIntA("block", "col1", 235, ini); COLX[2] = GetPrivateProfileIntA("block", "col2", 400, ini); COLX[3] = GetPrivateProfileIntA("block", "col3", 565, ini);
     TABS_ON = GetPrivateProfileIntA("tabs", "move", 1, ini); TAB_X = GetPrivateProfileIntA("tabs", "x", 8, ini); TAB_Y = GetPrivateProfileIntA("tabs", "y", 445, ini); TAB_P = GetPrivateProfileIntA("tabs", "pitch", 32, ini);
     FRAMES_ON = GetPrivateProfileIntA("grid", "empty_frames", 0, ini);
     { char e[16]; if (GetEnvironmentVariableA("INV_DBG", e, 16)) DBG = atoi(e); } BLK_Y = GetPrivateProfileIntA("block", "y", 500, ini);
