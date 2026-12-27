@@ -1,9 +1,10 @@
-"""Достаёт из textures.res картинку с узлом (inventorym01) и кладёт отдельным файлом textures/eigrid.mmp для подложки сетки.
+"""Достаёт из textures.res картинку с узлом (inventorym01) и кладёт отдельным файлом textures/eigrid.bmp для подложки сетки.
 Использование: python tools/extract_grid_texture.py <Res/textures.res (оригинал)> <папка textures>"""
 import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'app'))
+import texture_io
 from resfile import ResFile
 
 
@@ -15,9 +16,9 @@ def main(src, outdir):
     finally:
         res.close()
     os.makedirs(outdir, exist_ok=True)
-    with open(os.path.join(outdir, 'eigrid.mmp'), 'wb') as f:
-        f.write(data)
-    print('eigrid.mmp: %d байт' % len(data))
+    out = os.path.join(outdir, 'eigrid.bmp')
+    texture_io.mmp_to_image(data).convert('RGB').save(out)   # игра сначала ищет textures\\<имя>.bmp
+    print('eigrid.bmp: %d байт' % os.path.getsize(out))
 
 
 if __name__ == '__main__':

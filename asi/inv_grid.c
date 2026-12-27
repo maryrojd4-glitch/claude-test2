@@ -137,9 +137,12 @@ void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
         if (FRAMES_ON && sp[0] == 0x620800 && ecx && !IsBadReadPtr(sp, 0x30)) {      /* подложка сетки: запоминаем элемент, создаём позже */
             g_fr_ctx = sp[-7]; g_fr_handle = sp[-4]; g_fr_tab = ecx;               /* esi и ebx в месте вызова (pushal) */
             memcpy(g_fr_args, sp + 1, 40); g_fr_pending = 1;
-            g_fr_tex = load_tex(ctx_of(sp), "eigrid");                        /* textures\\eigrid.mmp рядом с игрой */
-            if (!g_fr_tex) g_fr_tex = load_tex(ctx_of(sp), "InventoryM01");
+            /* textures\\eigrid.bmp рядом с игрой; если файла нет, игра отдаёт белую заглушку, поэтому проверяем сами */
+            g_fr_tex = load_tex(ctx_of(sp), GetFileAttributesA("textures\\eigrid.bmp") != INVALID_FILE_ATTRIBUTES ? "eigrid" : "InventoryM01");
             lg("GRIDTEX %08x scrw=%d\r\n", g_fr_tex, g_scrw);
+        }
+        if (DBG == 6 && sp[0] == 0x6205a3 && !IsBadReadPtr(sp, 0x30)) {   /* разведка: спрятать левую крышку */
+            float* q = (float*)(sp + 3); q[2] = q[0]; q[3] = q[1]; return;
         }
         if (TABS_ON && sp[0] >= 0x620650 && sp[0] <= 0x620800 && !IsBadReadPtr(sp, 0x30)) {      /* 6 значков вкладок -> ряд под сеткой */
             static const DWORD tr[6] = {0x620650, 0x6206A4, 0x6206F8, 0x620750, 0x6207A8, 0x620800};
