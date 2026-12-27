@@ -116,6 +116,7 @@ void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
             float dx = (float)(BLK_X + COLW * b), dy = (float)(BLK_Y - 100 - BAND_Y0[b]) ;
             lg("MOVEQ ret=%08x band=%d (%d,%d)->(%d,%d)\r\n", sp[0], b, (int)q[0], (int)q[1], (int)(q[0] + dx), (int)(q[1] + dy));
             q[0] += dx; q[2] += dx; q[1] += dy; q[3] += dy;
+            if (DBG >= 3 && (sp[0] == 0x622f25 || sp[0] == 0x622f63)) { float z = DBG == 3 ? 1.0f : (DBG == 4 ? 3.5f : 9.0f); *(float*)(sp + 1) = z; lg("DBG plate z=%d\r\n", (int)(z * 10)); }
             return;
         }
         if (((sp[0] >= 0x620380 && sp[0] < 0x620960) || (sp[0] >= 0x622000 && sp[0] < 0x626400) || (sp[0] >= 0x5ee000 && sp[0] < 0x5ef000)) && !IsBadReadPtr(sp, 0x30)) {       /* проба: все плоские квадраты вне сетки */
