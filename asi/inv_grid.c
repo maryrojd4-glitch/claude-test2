@@ -97,7 +97,8 @@ static int first_time(DWORD key) {          /* журнал: каждая уни
     return 1;
 }
 void call_quad(void* ecx, DWORD* a);
-void __cdecl quad_fix(DWORD* sp, DWORD ecx) {
+void* thiscall1(void* fn, void* ecx, DWORD a);
+void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
     if (g_pass < 0) {
         if (TABS_ON && sp[0] >= 0x620650 && sp[0] <= 0x620800 && !IsBadReadPtr(sp, 0x30)) {      /* 6 значков вкладок -> ряд под сеткой */
             static const DWORD tr[6] = {0x620650, 0x6206A4, 0x6206F8, 0x620750, 0x6207A8, 0x620800};
@@ -127,16 +128,25 @@ void __cdecl quad_fix(DWORD* sp, DWORD ecx) {
     float* q = (float*)(sp + 3);
     q[0] = g_cx + (q[0] - g_cx) * g_f; q[2] = g_cx + (q[2] - g_cx) * g_f;
     q[1] = g_cy + (q[1] - g_cy) * g_f; q[3] = g_cy + (q[3] - g_cy) * g_f;
-    if (sp[0] == 0x5ED1D5 && FRAMES_ON && !g_fr_done && g_pass == 0 && ecx && !IsBadReadPtr((void*)(size_t)ecx, 0x300)) {
-        /* подложка: рамка ячейки для ВСЕХ ячеек сетки (в тот же пакет, до рамки самого предмета) */
+    if (sp[0] == 0x5ED1D5 && FRAMES_ON && !g_fr_done && g_pass == 0 && ecx && ebp > 0x10000 && !IsBadReadPtr((void*)(size_t)(ebp - 0x10), 32)) {
+        /* подложка: рамка ячейки для ВСЕХ ячеек сетки. Каждая рамка = свой пакет (как в коде предмета: 0x5FF3C0 -> 0x5E70E0 -> 0x5E6D90 -> 0x5FF700) */
         g_fr_done = 1;
+        DWORD ctx = *(DWORD*)(size_t)(ebp - 0x10), rnd = *(DWORD*)(size_t)(ebp + 8);
+        if (!ctx || IsBadReadPtr((void*)(size_t)ctx, 0x100)) return;
+        DWORD l1 = *(DWORD*)(size_t)(ctx + 0xF8); if (!l1 || IsBadReadPtr((void*)(size_t)l1, 16)) return;
+        DWORD tex = *(DWORD*)(size_t)(l1 + 8);
         DWORD a[10]; float hw = (q[2] - q[0]) * 0.5f, hh = (q[3] - q[1]) * 0.5f;
         for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) {
             memcpy(a, sp + 1, sizeof(a));
             float cx = (float)X0 + (float)PX * (c + 0.5f), cy = (float)Y0 + (float)PY * (r + 0.5f);
             float f[4] = {cx - hw, cy - hh, cx + hw, cy + hh};
             memcpy(&a[2], f, 16);
-            call_quad(ecx, a);
+            DWORD b = (DWORD)(size_t)thiscall1((void*)0x5FF3C0, (void*)(size_t)ctx, 0);
+            if (!b) continue;
+            call_quad((void*)(size_t)b, a);
+            *(DWORD*)(size_t)(b + 0x280) = tex;
+            thiscall1((void*)0x5E6D90, (void*)(size_t)b, rnd);
+            thiscall1((void*)0x5FF700, (void*)(size_t)ctx, b);
         }
         static int once = 0; if (!once++) lg("FRAMES emitted %d quads into batch %08x\r\n", ROWS * COLS, ecx);
     }
@@ -230,10 +240,15 @@ void __attribute__((naked)) call_quad(void* ecx, DWORD* a) {      /* cdecl-об�
         "call *_tr_quad\n ret\n" ::);
 }
 
+
+void __attribute__((naked)) thiscall1(void* fn, void* ecx, DWORD a) {   /* thiscall с одним аргументом (callee чистит стек) */
+    __asm__ volatile("movl 4(%%esp), %%edx\n movl 8(%%esp), %%ecx\n pushl 12(%%esp)\n call *%%edx\n ret\n" ::);
+}
+
 /* ---------- заглушки ---------- */
 __attribute__((naked)) void st_quad(void) {          /* 0x5E70E0 thiscall, ret 0x28 */
     __asm__ volatile(
-        "pushal\n leal 32(%%esp), %%eax\n pushl %%ecx\n pushl %%eax\n call _quad_fix\n addl $8, %%esp\n popal\n"
+        "pushal\n leal 32(%%esp), %%eax\n pushl %%ebp\n pushl %%ecx\n pushl %%eax\n call _quad_fix\n addl $12, %%esp\n popal\n"
         "jmp *_tr_quad\n" ::);
 }
 void __cdecl bdraw_log(DWORD self, DWORD ret) {
