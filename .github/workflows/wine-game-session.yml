@@ -15,6 +15,9 @@ on:
       dbg:
         description: 'INV_DBG env for ASI'
         default: '0'
+      asi:
+        description: 'install our ASI plugins (1/0)'
+        default: '1'
       save:
         description: 'testdata/saves/<name> (installed as saves/<name>)'
         default: 'save6'
@@ -113,6 +116,8 @@ jobs:
 
       - name: Install DxWrapper and ASI plugins beside game.exe
         shell: bash
+        env:
+          WITH_ASI: ${{ inputs.asi }}
         run: |
           set -euxo pipefail
           python3 - "${GAME_EXE}" "${RUNNER_TEMP}/dxwrapper" "${GITHUB_WORKSPACE}/out" <<'PY'
@@ -139,8 +144,10 @@ jobs:
               cfg.write(f)
           plugins = game / "plugins"
           plugins.mkdir(exist_ok=True)
-          shutil.copy2(out / "ei_inv_grid.asi", plugins / "ei_inv_grid.asi")
-          shutil.copy2(out / "ei_inv_trace.asi", plugins / "ei_inv_trace.asi")
+          import os
+          if os.environ.get("WITH_ASI", "1") == "1":
+              shutil.copy2(out / "ei_inv_grid.asi", plugins / "ei_inv_grid.asi")
+              shutil.copy2(out / "ei_inv_trace.asi", plugins / "ei_inv_trace.asi")
           print(f"Game directory: {game}")
           print((ini).read_text(encoding="utf-8", errors="replace"))
           PY
