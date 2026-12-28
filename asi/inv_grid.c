@@ -141,6 +141,9 @@ void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
             g_fr_tex = load_tex(ctx_of(sp), GetFileAttributesA("textures\\eigrid.bmp") != INVALID_FILE_ATTRIBUTES ? "eigrid" : "InventoryM01");
             lg("GRIDTEX %08x scrw=%d\r\n", g_fr_tex, g_scrw);
         }
+        if (sp[0] == 0x6205a3 && !IsBadReadPtr(sp, 0x30)) {   /* левая крышка нижней полосы: стрелка вела в убранную ленту. */
+            sp[7] = 142; sp[9] = 92; return;                   /* По снимкам у этого спрайта картинка сдвинута на +50 по u: так виден узорный столбик без стрелки */
+        }
         if (TABS_ON && sp[0] >= 0x620650 && sp[0] <= 0x620800 && !IsBadReadPtr(sp, 0x30)) {      /* 6 значков вкладок -> ряд под сеткой */
             static const DWORD tr[6] = {0x620650, 0x6206A4, 0x6206F8, 0x620750, 0x6207A8, 0x620800};
             for (int i = 0; i < 6; i++) if (sp[0] == tr[i]) {
