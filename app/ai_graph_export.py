@@ -27,6 +27,34 @@ def build_graph(game, zone, w, h, layers=range(8)):
     return out
 
 
+def new_graph_bytes(game, zone, n_x, n_y):
+    """ID_AIGRAPH с нуля для карты n_x * n_y секторов (клетка графа 4x4, 8 клеток на сектор)."""
+    g = A.AiGraph(8 * n_x, 8 * n_y)
+    for L, (weights, packed) in build_graph(game, zone, g.w, g.h).items():
+        for y in range(g.h):
+            r = L * g.h + y
+            g.nodes[r] = [tuple(A.BLOCKED if int(v) < 0 else int(v) for v in weights[y, x]) for x in range(g.w)]
+            g.nib[r] = struct.unpack('<%dH' % (g.w // 2), bytes(packed[(x, y)] for x in range(g.w)))
+    for L in range(A.LAYERS):
+        labels = A.component_labels(g, L)
+        for y in range(g.h):
+            g.val[L * g.h + y] = labels[y]
+    return A.encode(g)
+
+
+def install_new_graph(game, zone, template_mob, mob_paths, n_x, n_y):
+    """Дописывает в новые .mob зоны граф путей: без него игра не грузит карту («Can't load AIGraph»)."""
+    with open(template_mob, 'rb') as f:
+        ai = [x for x in M.parse_chunks(f.read()) if x.name == 'ID_AIGRAPH'][0]
+    ai.payload = new_graph_bytes(game, zone, n_x, n_y)
+    for path in mob_paths:
+        with open(path, 'rb') as f:
+            fields = [x for x in M.parse_chunks(f.read()) if x.name != 'ID_AIGRAPH']
+        with open(path + '.tmp', 'wb') as f:
+            f.write(M.write_chunks(fields + [ai]))
+        os.replace(path + '.tmp', path)
+
+
 def export(game, zone, out_path, window=None):
     """window=(x0, y0, x1, y1) — клетки графа (включительно): заменить только их, остальной граф оставить как в игре."""
     src = os.path.join(game, 'Maps', zone + '.mob')

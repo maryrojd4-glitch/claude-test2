@@ -5,11 +5,12 @@ script) from an existing zone used as a template.
 What is made, for new zone name N:
   Maps/N.mpr        flat landscape of n_x * n_y sectors (template's materials,
                     tile types and ground-texture set; inner zone name = N)
+                    (the AI path graph is built from the new landscape: the
+                    game refuses a map without it, "Can't load AIGraph")
   Maps/N.mob        the template's zone-wide settings (world set: time of day,
                     light, wind; diplomacy; id ranges), with every object /
                     unit / light / sound removed, the script section reduced to
-                    the minimal form used by 10 of the game's own files, and no
-                    AI path graph (zone6, zone6_2 and basegipat ship without one)
+                    the minimal form used by 10 of the game's own files
   Maps/N-lmp.mob    identical copy (the game's LMP-database variant; nothing in
                     it depends on the database while it holds no units)
   Res/textures.res  gets N000.mmp ... copied from the template's ground textures
@@ -123,6 +124,10 @@ def create_zone(maps_dir, template, new_name, n_x, n_y, level=None, textures_res
                 safesave.atomic_write(targets['qmob'], _empty_mob_bytes(qmob_tpl))
                 written.append(targets['qmob'])
 
+        game = os.path.dirname(os.path.abspath(maps_dir))
+        if all(os.path.isfile(os.path.join(game, 'Res', n)) for n in ('figures.res', 'aiinfo.res')):
+            import ai_graph_export          # numpy нужен только здесь
+            ai_graph_export.install_new_graph(game, new_name, tpl_mob, [targets['mob'], targets['lmp']], n_x, n_y)
         if textures_res:
             add_textures(textures_res, template, new_name, tpl.n_texture)
     except Exception:
