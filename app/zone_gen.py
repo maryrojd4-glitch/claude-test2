@@ -5,11 +5,14 @@
 
 Координаты: мировые, 1 = одна вершина рельефа; сторона сектора 32. x растёт на восток, y — на север.
 
+У края карты игра затягивает экран бирюзовой дымкой, поэтому проходимую часть держите не ближе
+EDGE_MARGIN от края (size берите с запасом).
+
 Ключи spec (все размеры в мировых единицах):
   name, size [сек_x, сек_y], seed, base (высота равнины), template (по умолчанию zone1)
   valley  {center, rx, ry, wobble, wall, width, gaps: [{at:[x,y], r}]}  — овальная долина: снаружи овала стены
   hills   [{at, r, h}]            пологие холмы (h < 0 — впадина)
-  slopes  [{side: north|south|east|west, from, h}]  подъём от линии from к краю карты
+  slopes  [{side: north|south|east|west, from, h, to}]  подъём от линии from к краю карты (north: to - где кончается)
   lake    {center, rx, ry, level, depth}
   stream  {points: [[x,y],...], width, level_from, level_to, depth}
   path    [[x,y],...]             тропа (плитки земли, без объектов)
@@ -36,6 +39,7 @@ import terrain_edit
 import zone_factory
 
 WATER_MATERIAL = 0
+EDGE_MARGIN = 48         # запас от проходимой части до края карты (иначе дымка закрывает обзор)
 # Номер плитки index лежит в атласе 8x8 СНИЗУ ВВЕРХ (ряд = 7 - index // 8).
 GRASS = [(0, 3), (0, 4), (0, 5), (0, 6), (0, 7)]      # 2 заметно темнее: давала «шашечки»
 GROUND = [(0, 1)]                                     # бурая земля (0, 0 - сине-серая, годится только под водой)
@@ -110,7 +114,7 @@ def landscape(spec):
     for s in spec.get('slopes', []):
         side, start = s['side'], s['from']
         if side == 'north':
-            t = (Y - start) / max(1.0, h - 1 - start)
+            t = (Y - start) / max(1.0, s.get('to', h - 1) - start)
         elif side == 'south':
             t = (start - Y) / max(1.0, start)
         elif side == 'east':
@@ -326,6 +330,12 @@ def generate(spec, game):
             os.remove(p)
     report = {'objects': len(objects), 'height_min': float(H.min()), 'height_max': float(H.max()),
               'water_cells': int(np.sum(np.isfinite(W) & (H < W)))}
+    v = spec.get('valley')
+    if v:
+        (cx, cy), rx, ry = v['center'], v['rx'], v['ry']
+        report['edge_margin'] = min(cx - rx, cy - ry, nx * 32 - cx - rx, ny * 32 - cy - ry)
+        if report['edge_margin'] < EDGE_MARGIN:
+            report['warning'] = 'долина ближе %d к краю карты: увеличьте size' % EDGE_MARGIN
     ex = spec.get('exit')
     if ex and spec.get('deploy'):
         report['exit_reachable'] = reachability(mob, spec['deploy'], ex['remove'])
