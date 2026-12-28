@@ -112,7 +112,6 @@ void call_quad(void* ecx, DWORD* a);
 void* thiscall1(void* fn, void* ecx, DWORD a);
 void thiscall3(void* fn, void* ecx, const char* a, int b, int c);
 static DWORD ctx_of(DWORD* sp) { return sp[-7]; }               /* esi в месте вызова (pushal) */
-static DWORD g_cap_l, g_cap_r;
 static DWORD load_tex(DWORD ctx, const char* name) {            /* 0x5FEF20: элемент.добавить текстуру по имени */
     if (!ctx || IsBadReadPtr((void*)(size_t)(ctx + 0xF8), 12)) return 0;
     int n0 = *(int*)(size_t)(ctx + 0xFC);
@@ -126,7 +125,7 @@ void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
     if (DBG == 9 && !IsBadReadPtr(sp, 0x30)) {
         float* q = (float*)(sp + 3);
         DWORD key = sp[0] * 31u + (DWORD)(int)q[0] * 7u + (DWORD)(int)q[1] * 131u + sp[7] * 1009u + sp[8] * 17u;
-        if (q[0] < 60 && q[3] > 505 && q[1] < 600 && first_time(key))
+        if ((q[0] < 60 || q[2] > 740) && q[3] > 505 && q[1] < 600 && first_time(key))
             lg("LEFT ret=%08x batch=%08x q=%d,%d,%d,%d uv=%d,%d,%d,%d pass=%d\r\n", sp[0], ecx, (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)sp[7], (int)sp[8], (int)sp[9], (int)sp[10], g_pass);
     }
     if (g_pass < 0) {
@@ -141,13 +140,6 @@ void __cdecl quad_fix(DWORD* sp, DWORD ecx, DWORD ebp) {
             /* textures\\eigrid.bmp рядом с игрой; если файла нет, игра отдаёт белую заглушку, поэтому проверяем сами */
             g_fr_tex = load_tex(ctx_of(sp), GetFileAttributesA("textures\\eigrid.bmp") != INVALID_FILE_ATTRIBUTES ? "eigrid" : "InventoryM01");
             lg("GRIDTEX %08x scrw=%d\r\n", g_fr_tex, g_scrw);
-        }
-        if (sp[0] == 0x6205a3) g_cap_l = ecx;        /* крышки нижней полосы: запоминаем спрайты, картинку меняем позже */
-        if (sp[0] == 0x6205fc) g_cap_r = ecx;
-        if (sp[0] == 0x620800 && g_cap_l && g_cap_r && !IsBadReadPtr((void*)(size_t)(g_cap_l + 0x280), 4) && !IsBadReadPtr((void*)(size_t)(g_cap_r + 0x280), 4)) {
-            lg("CAPTEX left=%08x right=%08x\r\n", *(DWORD*)(size_t)(g_cap_l + 0x280), *(DWORD*)(size_t)(g_cap_r + 0x280));
-            /* у левой крышки картинка со стрелкой в убранную ленту: берём картинку правой, uv у левой уже зеркальные */
-            *(DWORD*)(size_t)(g_cap_l + 0x280) = *(DWORD*)(size_t)(g_cap_r + 0x280);
         }
         if (TABS_ON && sp[0] >= 0x620650 && sp[0] <= 0x620800 && !IsBadReadPtr(sp, 0x30)) {      /* 6 значков вкладок -> ряд под сеткой */
             static const DWORD tr[6] = {0x620650, 0x6206A4, 0x6206F8, 0x620750, 0x6207A8, 0x620800};
