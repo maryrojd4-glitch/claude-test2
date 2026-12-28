@@ -18,6 +18,9 @@ on:
       zone:
         description: 'zones/<name>.json: build, install into the game copy, start New Game there'
         default: ''
+      spawn:
+        description: 'zone test: x,y where the hero starts'
+        default: ''
       asi:
         description: 'install our ASI plugins (1/0)'
         default: '1'
@@ -197,7 +200,7 @@ jobs:
         run: |
           set -euxo pipefail
           pip install Pillow numpy
-          python3 tools/zone_install.py "$(dirname "$GAME_EXE")" "zones/${{ inputs.zone }}.json" --test-start
+          python3 tools/zone_install.py "$(dirname "$GAME_EXE")" "zones/${{ inputs.zone }}.json" --test-start "--spawn=${{ inputs.spawn }}"
 
       - name: Initialize 32-bit Wine prefix
         shell: bash

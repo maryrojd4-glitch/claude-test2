@@ -36,8 +36,10 @@ import terrain_edit
 import zone_factory
 
 WATER_MATERIAL = 0
-GRASS = [(0, 2), (0, 5), (0, 3), (0, 7), (0, 4), (0, 6)]
-GROUND = [(0, 0), (0, 1)]
+# Номер плитки index лежит в атласе 8x8 СНИЗУ ВВЕРХ (ряд = 7 - index // 8).
+GRASS = [(0, 3), (0, 4), (0, 5), (0, 6), (0, 7)]      # 2 заметно темнее: давала «шашечки»
+GROUND = [(0, 1)]                                     # бурая земля (0, 0 - сине-серая, годится только под водой)
+BED = [(0, 0)]
 ROCK = [(0, 48), (0, 49)]
 
 
@@ -173,7 +175,9 @@ def build_mpr(spec, mpr):
             shore = np.isfinite(water).any() and cell.min() < np.nanmax(water) + 0.3
             if slope > 0.7:
                 tile = rng.choice(ROCK)
-            elif shore or path[y0 + 1, x0 + 1]:
+            elif wet:
+                tile = rng.choice(BED)
+            elif shore:
                 tile = rng.choice(GROUND)
             else:
                 tile = rng.choice(GRASS)

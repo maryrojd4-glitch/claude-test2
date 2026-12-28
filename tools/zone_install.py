@@ -68,7 +68,7 @@ def add_minimap(game_res, maps, name):
             f.write(data)
 
 
-def main(game, spec_path, test_start):
+def main(game, spec_path, test_start, spawn=''):
     spec = zone_gen.load_spec(spec_path)
     sub = {n.lower(): os.path.join(game, n) for n in os.listdir(game)}
     maps, res = sub['maps'], sub['res']
@@ -79,6 +79,9 @@ def main(game, spec_path, test_start):
     report = zone_gen.generate(spec, game)
     add_minimap(res, maps, spec['name'])
     if test_start:
+        if spawn:                                  # проверка: поставить Зака в другую точку (зона та же)
+            x, y = (float(v) for v in spawn.split(','))
+            spec = dict(spec, deploy=[x - 3, y - 3, x + 3, y + 3])
         write_res_text(texts, 'map.txt', redirect_start(read_map_txt(texts), spec))
     print('ZONE', spec['name'], json.dumps(report))
     if report.get('exit_reachable') is False:
@@ -86,4 +89,5 @@ def main(game, spec_path, test_start):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1], sys.argv[2], '--test-start' in sys.argv)
+    main(sys.argv[1], sys.argv[2], '--test-start' in sys.argv,
+         next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--spawn=')), ''))
