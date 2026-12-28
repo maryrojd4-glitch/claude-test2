@@ -1,0 +1,43 @@
+name: zone
+# Собирает архив новой зоны для пользователя: Maps/<имя>.*, Res/textures.res, Res/texts.res («Новая игра» начинается в этой зоне).
+on:
+  workflow_dispatch:
+    inputs:
+      zone: {description: 'zones/<name>.json', default: 'valley1'}
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ZONE: ${{ inputs.zone }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the zone into a copy of the game
+        run: |
+          set -euxo pipefail
+          pip install Pillow numpy
+          gh release download PZ-1 -p '3dfpfpu.zip' -D /tmp/dl
+          unzip -q /tmp/dl/3dfpfpu.zip -d /tmp/game
+          G=$(dirname "$(find /tmp/game -iname game.exe | head -1)")
+          python3 tools/zone_install.py "$G" "zones/$ZONE.json" --test-start
+          python3 tools/make_strip_plain.py "$G/Res/textures.res" /tmp/textures.res   # ровный фон нижней полосы, как в прошлых сборках
+          mkdir -p out/Maps out/Res
+          cp "$G"/Maps/$ZONE.mpr "$G"/Maps/$ZONE.mob "$G"/Maps/$ZONE-lmp.mob out/Maps/
+          cp /tmp/textures.res out/Res/textures.res
+          cp "$G/Res/texts.res" out/Res/texts.res
+          python3 tools/zone_preview.py "$G" "zones/$ZONE.json" out/${ZONE}_map.png
+          cat > out/README.txt <<TXT
+          Новая зона "$ZONE". Ставить только в КОПИЮ игры.
+          Скопируйте папки Maps и Res из архива в папку с game.exe (замените textures.res и texts.res).
+          Запустите игру и начните НОВУЮ ИГРУ: она начнётся в новой зоне. За каменной аркой на северо-западе - выход в лагерь.
+          Старые сохранения для проверки не подходят. Ваши прежние правки textures.res/texts.res этими файлами заменяются.
+          TXT
+          (cd out && zip -qr ../zone_$ZONE.zip .)
+          gh release view "zone-$ZONE" >/dev/null 2>&1 || gh release create "zone-$ZONE" --notes "Новая зона $ZONE"
+          gh release upload "zone-$ZONE" zone_$ZONE.zip --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zone-${{ inputs.zone }}
+          path: out/

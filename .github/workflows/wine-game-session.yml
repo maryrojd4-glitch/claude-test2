@@ -201,6 +201,10 @@ jobs:
           set -euxo pipefail
           pip install Pillow numpy
           python3 tools/zone_install.py "$(dirname "$GAME_EXE")" "zones/${{ inputs.zone }}.json" --test-start "--spawn=${{ inputs.spawn }}"
+          mkdir -p artifacts/zone
+          cp "$(dirname "$GAME_EXE")"/Maps/${{ inputs.zone }}* artifacts/zone/
+          cp "zones/${{ inputs.zone }}.json" artifacts/zone/
+          python3 tools/zone_preview.py "$(dirname "$GAME_EXE")" "zones/${{ inputs.zone }}.json" "artifacts/zone/${{ inputs.zone }}_map.png"
 
       - name: Initialize 32-bit Wine prefix
         shell: bash

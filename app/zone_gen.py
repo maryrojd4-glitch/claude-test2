@@ -242,10 +242,44 @@ def plan_objects(spec, H, W, path):
     return out
 
 
-def place_objects(mob_path, objects):
+SKIN_FIELDS = ('ID_PARENTTEMPLATE', 'ID_OBJPRIMTXTR', 'ID_OBJSECTXTR', 'ID_OBJCOMPLECTION')
+
+
+def donor_looks(maps_dir, models):
+    """{модель: [(parent, prim, sec, complection)]} - как эти модели выглядят на летних картах Гипата (zone1..zone11).
+    Нужно, потому что одна модель бывает и летней, и зимней (nafltr59: FirTree00 - ёлка, WinterFirTree00 - заснеженная)."""
+    seen = {}
+    for n in range(1, 12):
+        path = os.path.join(maps_dir, 'zone%d.mob' % n)
+        if not os.path.isfile(path):
+            continue
+        for o in mob_scene.load_mob_document(path).objects:
+            if o.template not in models or o.field is None:
+                continue
+            vals = []
+            for name in SKIN_FIELDS:
+                f = mob_parser.find_first(o.field.children, name)
+                vals.append(None if f is None else f.value)
+            if vals[0] and not vals[0].startswith('Winter'):
+                seen.setdefault(o.template, []).append(tuple(vals))
+    out = {}
+    for model, looks in seen.items():
+        parents = [x[0] for x in looks]
+        main = max(set(parents), key=parents.count)        # самый частый вариант модели
+        out[model] = [x for x in looks if x[0] == main]
+    return out
+
+
+def place_objects(mob_path, objects, maps_dir, seed=1):
+    looks = donor_looks(maps_dir, {m for m, _x, _y, _a in objects})
+    rng = random.Random(seed + 13)
     doc = mob_scene.load_mob_document(mob_path)
     for model, x, y, yaw in objects:
         o = mob_factory.create(doc, 'object', (x, y, 0.0), template=model)
+        if model in looks:
+            for name, value in zip(SKIN_FIELDS, rng.choice(looks[model])):
+                if value is not None and mob_parser.find_first(o.field.children, name) is not None:
+                    mob_parser.set_field(o.field, name, value)
         doc.rotate_object(o, yaw_deg=yaw)
     doc.save(mob_path)
 
@@ -281,7 +315,7 @@ def generate(spec, game):
     H, W, path = build_mpr(spec, mpr)
     mpr_writer.write(mpr, mpr_path)
     objects = plan_objects(spec, H, W, path)
-    place_objects(mob, objects)
+    place_objects(mob, objects, maps, spec.get('seed', 1))
     with open(mob, 'rb') as f:
         data = f.read()
     with open(lmp, 'wb') as f:
