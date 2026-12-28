@@ -85,7 +85,10 @@ jobs:
           start_x; start_game
           sleep 20
           click 429 198; sleep 6; small 10_new
-          for i in 11 12 13 14 15 16; do key Escape; sleep 10; small ${i}_new; done
+          click 299 443; sleep 15; small 11_new
+          # вступительные ролики пропускаются Escape, затем ждём саму игру
+          for i in 12 13 14 15 16; do key Escape; sleep 8; small ${i}_new; done
+          for i in 17 18 19 20 21 22; do sleep 20; small ${i}_new; done
           stop_all || true
       - name: Publish results to branch vm-results
         if: always()
