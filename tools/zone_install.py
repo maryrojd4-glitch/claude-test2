@@ -10,8 +10,11 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'app'))
 import briefing_zone
+import minimap
+import mmp_writer
+import mpr_parser
 import safesave
-import zone_factory
+import zone_gen
 from resfile import ResFile
 
 
@@ -27,36 +30,59 @@ def write_res_text(res_path, name, text):
     assert briefing_zone._text_of(res_path, name) == text, 'проверка записи map.txt не прошла'
 
 
-def redirect_start(text, name, deploy, view):
-    """gz1g: '#res zone1 zone1' -> новая зона, прямоугольник входа выхода 1 -> точка появления."""
+def redirect_start(text, spec):
+    """Только для проверки: зона gz1g (туда ведёт «Новая игра») показывает на новую зону.
+    Выход 1 — точка появления, выход 2 (в игре — «to base») — выход из новой зоны."""
     start, end, blk = briefing_zone.split_zone_block(text, 'gz1g')
     out = list(blk)
     eol = '\r\n' if out[0].endswith('\r\n') else '\n'
-    i = next(i for i, l in enumerate(out) if l.strip() == '#res')
-    out[i + 1] = '%s %s%s' % (name, name, eol)
-    e = next(i for i, l in enumerate(out) if l.split()[:2] == ['#exit', '1'])
-    d = next(i for i in range(e, len(out)) if out[i].strip() == '#deploy')
-    out[d + 1] = ' '.join('%g' % v for v in deploy) + eol
-    v = next(i for i in range(e, len(out)) if out[i].strip() == '#view')
-    out[v + 1] = '%g%s' % (view, eol)
+    rect = lambda r: ' '.join('%g' % v for v in r) + eol
+
+    def after(tag, frm=0):
+        return next(i for i in range(frm, len(out)) if out[i].strip() == tag) + 1
+    name = spec['name']
+    out[after('#res')] = '%s %s%s' % (name, name, eol)
+    m = after('#maps')
+    out[m] = '%d %d%s' % (spec['size'][0], spec['size'][1], eol)
+    out[m + 1] = '%smap zone1quest%s' % (name, eol)
+    e1 = next(i for i, l in enumerate(out) if l.split()[:2] == ['#exit', '1'])
+    out[after('#deploy', e1)] = rect(spec['deploy'])
+    out[after('#view', e1)] = '%g%s' % (spec.get('view', 0), eol)
+    ex = spec.get('exit')
+    if ex:
+        e2 = next(i for i, l in enumerate(out) if l.split()[:2] == ['#exit', '2'])
+        out[after('#deploy', e2)] = rect(ex['deploy'])
+        out[after('#remove', e2)] = rect(ex['remove'])
     lines = text.splitlines(keepends=True)
     return ''.join(lines[:start] + out + lines[end:])
 
 
+def add_minimap(game_res, maps, name):
+    mpr = mpr_parser.parse(os.path.join(maps, name + '.mpr'))
+    tex = os.path.join(game_res, 'textures.res')
+    with ResFile(tex) as res:
+        img = minimap.render(mpr, res)
+    data = mmp_writer.write_mmp(img, 'dxt1')
+    with ResFile(tex, 'a') as res:
+        with res.open(name + 'map.mmp', 'w') as f:
+            f.write(data)
+
+
 def main(game, spec_path, test_start):
-    with open(spec_path, encoding='utf-8') as f:
-        spec = json.load(f)
+    spec = zone_gen.load_spec(spec_path)
     sub = {n.lower(): os.path.join(game, n) for n in os.listdir(game)}
     maps, res = sub['maps'], sub['res']
-    name = spec['name']
-    tex, texts = os.path.join(res, 'textures.res'), os.path.join(res, 'texts.res')
-    zone_factory.create_zone(maps, spec.get('template', 'zone1'), name, spec['size'][0], spec['size'][1],
-                             spec.get('level', 8.0), textures_res=tex)
-    cx, cy = spec['size'][0] * 16, spec['size'][1] * 16
-    deploy = spec.get('deploy', [cx - 4, cy - 4, cx + 4, cy + 4])
+    texts = os.path.join(res, 'texts.res')
+    if 'deploy' not in spec:
+        cx, cy = spec['size'][0] * 16, spec['size'][1] * 16
+        spec['deploy'] = [cx - 4, cy - 4, cx + 4, cy + 4]
+    report = zone_gen.generate(spec, game)
+    add_minimap(res, maps, spec['name'])
     if test_start:
-        write_res_text(texts, 'map.txt', redirect_start(read_map_txt(texts), name, deploy, spec.get('view', 90)))
-    print('зона %s установлена, вход %s' % (name, deploy))
+        write_res_text(texts, 'map.txt', redirect_start(read_map_txt(texts), spec))
+    print('ZONE', spec['name'], json.dumps(report))
+    if report.get('exit_reachable') is False:
+        raise SystemExit('выход недостижим из точки появления')
 
 
 if __name__ == '__main__':
