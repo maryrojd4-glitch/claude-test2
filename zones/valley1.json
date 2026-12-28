@@ -22,7 +22,7 @@
     {"at": [80, 80], "r": 74, "count": 60, "kinds": ["naflbu6"], "spacing": 6}
   ],
   "scatter": [
-    {"models": ["nast5", "nast7", "nast9", "nast1", "nast25"], "at": [80, 122], "r": 30, "count": 26, "spacing": 5},
+    {"models": ["nast5", "nast7", "nast9", "nast13"], "at": [80, 122], "r": 30, "count": 26, "spacing": 5},
     {"models": ["nast7", "nast5"], "at": [80, 84], "r": 27, "count": 10, "spacing": 6},
     {"models": ["naflbu8"], "at": [80, 84], "r": 25, "count": 30, "spacing": 2.5},
     {"models": ["naflbu8"], "at": [126, 92], "r": 14, "count": 8, "spacing": 3}
