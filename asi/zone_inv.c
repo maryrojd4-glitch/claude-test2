@@ -34,7 +34,7 @@ static void open_camp(void) {
 }
 
 /* --- кнопка лагеря на экране зоны ---
- * Та же картинка, что на глобальной карте (атлас gipatsys, u 2..94, v 151..211), справа под миникартой.
+ * Та же картинка, что на глобальной карте (атлас saveload, u 2..94, v 151..211), справа под миникартой.
  * Подменяется один вызов отрисовки в сборке панели героя (0x645D2E, значки заклинаний): после родного квадрата
  * добавляется свой. Начало функции 0x5E70E0 не трогаем - плагин инвентаря ставит туда свой перехват. */
 static int BTN = 1, BX = 706, BY = 168, BW = 92, BH = 60;       /* в координатах интерфейса 800x600 */
@@ -62,7 +62,7 @@ static void draw_button(BYTE* ctx) {
     int count = in_list(ctx, pend_batch);
     if (!count) return;                                        /* панель уже закрыта */
     int n0 = *(int*)(ctx + 0xFC);
-    ((tex_t)0x5FEF20)(ctx, "gipatsys", 3, 0);
+    ((tex_t)0x5FEF20)(ctx, "saveload", 3, 0);
     int n = *(int*)(ctx + 0xFC);
     DWORD* list = *(DWORD**)(ctx + 0xF8);
     if (n != n0 + 1 || n > 64 || IsBadReadPtr(list, n * 4)) { lg("button: texture not loaded (%d -> %d)\r\n", n0, n); return; }
