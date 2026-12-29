@@ -227,7 +227,6 @@ jobs:
         env:
           SAVE_NAME: ${{ inputs.save }}
           INV_DBG: ${{ inputs.dbg }}
-          ZONE_PROBE: ${{ inputs.dbg == 'zoneprobe' && '1' || '' }}
         run: |
           set +e
           mkdir -p artifacts/shots

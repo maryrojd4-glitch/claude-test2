@@ -33,29 +33,6 @@ static void open_camp(void) {
     __asm__ volatile("pushl $5\n call *%3" : "=a"(ax), "=c"(cx), "=d"(dx) : "r"((DWORD)0x578b00), "1"((DWORD)0x7afea5) : "memory", "cc");
 }
 
-/* разведка (переменная окружения ZONE_PROBE=1): все плоские квадраты 0x5E70E0 - кто и где рисует */
-BYTE* tr_quad;
-void __cdecl probe_quad(DWORD* sp, DWORD batch) {
-    static int n = 0;
-    if (n >= 1500 || IsBadReadPtr(sp, 44)) return;
-    float* q = (float*)(sp + 3); int id, st; screen_now(&id, &st); n++;
-    lg("Q scr=%d ret=%08x batch=%08x esi=%08x ebx=%08x edi=%08x r=%d,%d,%d,%d z10=%d uv=%d,%d,%d,%d\r\n", id, sp[0], batch,
-       sp[-7], sp[-4], sp[-8], (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)(*(float*)(sp + 1) * 10), sp[7], sp[8], sp[9], sp[10]);
-}
-__attribute__((naked)) void st_quad(void) {
-    __asm__ volatile("pushal\n leal 32(%%esp), %%eax\n pushl %%ecx\n pushl %%eax\n call _probe_quad\n addl $8, %%esp\n popal\n jmp *_tr_quad\n" ::);
-}
-static void probe_install(void) {
-    static const BYTE q[] = {0x83, 0xec, 0x10, 0x53, 0x8b, 0xd9};
-    if (memcmp((void*)0x5e70e0, q, 6)) return;
-    tr_quad = (BYTE*)VirtualAlloc(NULL, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-    memcpy(tr_quad, q, 6); tr_quad[6] = 0xE9; *(DWORD*)(tr_quad + 7) = 0x5e70e6 - (DWORD)(tr_quad + 11);
-    BYTE j[6] = {0xE9, 0, 0, 0, 0, 0x90}; *(DWORD*)(j + 1) = (DWORD)st_quad - 0x5e70e5;
-    DWORD old; VirtualProtect((void*)0x5e70e0, 6, PAGE_EXECUTE_READWRITE, &old);
-    memcpy((void*)0x5e70e0, j, 6); VirtualProtect((void*)0x5e70e0, 6, old, &old);
-    lg("probe installed\r\n");
-}
-
 /* --- кнопка лагеря на экране зоны ---
  * Та же картинка, что на глобальной карте (атлас gipatsys, u 2..94, v 151..211), справа под миникартой.
  * Подменяется один вызов отрисовки в сборке панели героя (0x645D2E, значки заклинаний): после родного квадрата
@@ -80,6 +57,14 @@ static void draw_button(BYTE* ctx) {
     if (!b) return;
     ((quad_t)0x5E70E0)(b, dw(3.0f), dw(100.0f), dw((float)BX), dw((float)BY), dw((float)(BX + BW)), dw((float)(BY + BH)), 2, 151, 94, 211);
     *(DWORD*)(b + 0x280) = list[n - 1];
+    {   /* проба: вторая копия внутри панели героя и с явными флагами */
+        BYTE* c = (BYTE*)((batch_t)0x5FF3C0)(ctx, 0);
+        if (c) {
+            ((quad_t)0x5E70E0)(c, dw(3.0f), dw(100.0f), dw(190.0f), dw(10.0f), dw(282.0f), dw(70.0f), 2, 151, 94, 211);
+            *(DWORD*)(c + 0x280) = list[n - 1]; *(DWORD*)(c + 8) |= 0x100; *(DWORD*)(c + 0xd4) = 0xff000000; *(DWORD*)(c + 0x220) = 0;
+            lg("probe: flags 8=%08x d4=%08x 220=%08x (first batch 8=%08x d4=%08x 220=%08x)\r\n", *(DWORD*)(c + 8), *(DWORD*)(c + 0xd4), *(DWORD*)(c + 0x220), *(DWORD*)(b + 8), *(DWORD*)(b + 0xd4), *(DWORD*)(b + 0x220));
+        }
+    }
     btn_drawn = 1;
     lg("button drawn at %d,%d\r\n", BX, BY);
 }
@@ -110,6 +95,7 @@ static void button_install(void) {
 
 /* щелчок по кнопке игре не отдаём (иначе герой пойдёт в эту точку) */
 static void mouse(LPMSG m, int remove) {
+    if (m->message >= WM_MOUSEFIRST && m->message <= WM_MOUSELAST && m->message != WM_MOUSEMOVE) lg("probe: msg %x lp=%08x\r\n", m->message, m->lParam);
     if (m->message < WM_LBUTTONDOWN || m->message > WM_LBUTTONDBLCLK || !BTN || !btn_drawn) return;
     int id, st; screen_now(&id, &st);
     if (id != 1 || st != 2) return;
@@ -127,6 +113,10 @@ static void tick(void) {
     busy = 1; prev = now;
     int id, st; screen_now(&id, &st);
     if (id != last_id || st != last_state) { last_id = id; last_state = st; lg("screen=%d state=%d\r\n", id, st); }
+    {
+        static int lb = 0; int d = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+        if (d != lb) { POINT p; GetCursorPos(&p); lg("probe: lbutton=%d cursor=%d,%d screen=%d\r\n", d, p.x, p.y, id); lb = d; }
+    }
     int down = (GetAsyncKeyState(KEY) & 0x8000) != 0;
     if (down && !was_down) {
         if (ONLY < 0 || id == ONLY) { lg("key: open camp from screen %d state %d\r\n", id, st); open_camp(); lg("key: called\r\n"); }
@@ -159,7 +149,6 @@ static void setup(void) {
     VirtualProtect(slot, 4, old, &old);
     lg("hooked, key=%d only=%d\r\n", KEY, ONLY);
     if (BTN) button_install();
-    if (GetEnvironmentVariableA("ZONE_PROBE", NULL, 0)) probe_install();
 }
 
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID r) {
