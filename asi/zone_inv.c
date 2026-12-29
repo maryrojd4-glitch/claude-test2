@@ -1,13 +1,13 @@
-/* ei_zone_inv.asi - экран «Экипировка» прямо из игровой зоны. ПРОБНАЯ версия.
+/* ei_zone_inv.asi - экран «Экипировка» прямо из игровой зоны. Кнопка под миникартой и клавиша F11.
  * Кнопка лагеря на глобальной карте делает: 0x578560(0) («текущий конструктор» = лагерь) и 0x578b00(5)
  * («открыть экран 5 поверх текущего»). Здесь то же самое по клавише. Выход из экрана - штатный (0x578b20).
  * Перед вызовами проверяются байты обеих функций. Журнал zone_inv.log: все смены номера экрана.
- * ei_zone_inv.ini: [inv] key=122 (код клавиши, F11), screen=-1 (открывать только из экрана с этим номером). */
+ * ei_zone_inv.ini: [inv] key=122 (код клавиши, F11), screen=1 (номер экрана зоны); [button] show=1 x=706 y=168. */
 #include <windows.h>
 #include <string.h>
 
 static HANDLE logf = INVALID_HANDLE_VALUE;
-static int KEY = VK_F11, ONLY = -1;
+static int KEY = VK_F11, ONLY = 1;
 static int last_id = -100, last_state = -100, was_down = 0;
 
 static void lg(const char* fmt, ...) {
@@ -56,6 +56,70 @@ static void probe_install(void) {
     lg("probe installed\r\n");
 }
 
+/* --- кнопка лагеря на экране зоны ---
+ * Та же картинка, что на глобальной карте (атлас gipatsys, u 2..94, v 151..211), справа под миникартой.
+ * Подменяется один вызов отрисовки в сборке панели героя (0x645D2E, значки заклинаний): после родного квадрата
+ * добавляется свой. Начало функции 0x5E70E0 не трогаем - плагин инвентаря ставит туда свой перехват. */
+static int BTN = 1, BX = 706, BY = 168, BW = 92, BH = 60;       /* в координатах интерфейса 800x600 */
+static volatile int btn_drawn = 0;
+DWORD g_hctx = 0;
+static float f32(DWORD v) { float f; memcpy(&f, &v, 4); return f; }
+static DWORD dw(float f) { DWORD v; memcpy(&v, &f, 4); return v; }
+typedef void (__attribute__((thiscall)) *quad_t)(void*, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD);
+typedef void* (__attribute__((thiscall)) *batch_t)(void*, int);
+typedef void (__attribute__((thiscall)) *tex_t)(void*, const char*, int, int);
+
+static void draw_button(BYTE* ctx) {
+    if (IsBadReadPtr(ctx + 0xF8, 8)) return;
+    int n0 = *(int*)(ctx + 0xFC);
+    ((tex_t)0x5FEF20)(ctx, "gipatsys", 3, 0);
+    int n = *(int*)(ctx + 0xFC);
+    DWORD* list = *(DWORD**)(ctx + 0xF8);
+    if (n != n0 + 1 || n > 64 || IsBadReadPtr(list, n * 4)) { lg("button: texture not loaded\r\n"); return; }
+    BYTE* b = (BYTE*)((batch_t)0x5FF3C0)(ctx, 0);
+    if (!b) return;
+    ((quad_t)0x5E70E0)(b, dw(3.0f), dw(100.0f), dw((float)BX), dw((float)BY), dw((float)(BX + BW)), dw((float)(BY + BH)), 2, 151, 94, 211);
+    *(DWORD*)(b + 0x280) = list[n - 1];
+    btn_drawn = 1;
+    lg("button drawn at %d,%d\r\n", BX, BY);
+}
+
+void __cdecl after_quad(DWORD y1) { if (BTN && (int)f32(y1) == 38) draw_button((BYTE*)g_hctx); }
+
+/* вызывается вместо 0x5E70E0: ecx = порция, в стеке 10 аргументов; esi = панель. Сначала родной вызов, потом кнопка */
+__attribute__((naked)) void st_btn(void) {
+    __asm__ volatile(
+        "movl %%esi, _g_hctx\n"
+        "pushl 40(%%esp)\n pushl 40(%%esp)\n pushl 40(%%esp)\n pushl 40(%%esp)\n pushl 40(%%esp)\n"
+        "pushl 40(%%esp)\n pushl 40(%%esp)\n pushl 40(%%esp)\n pushl 40(%%esp)\n pushl 40(%%esp)\n"
+        "movl $0x5e70e0, %%eax\n call *%%eax\n"
+        "pushal\n pushl 48(%%esp)\n call _after_quad\n addl $4, %%esp\n popal\n"
+        "ret $40\n" ::);
+}
+
+static void button_install(void) {
+    static const BYTE c[] = {0xe8};
+    BYTE* site = (BYTE*)0x645d2e;
+    if (memcmp(site, c, 1) || 0x645d33 + *(int*)(site + 1) != 0x5e70e0) { lg("button: call site differs, no button\r\n"); BTN = 0; return; }
+    DWORD old; if (!VirtualProtect(site, 5, PAGE_EXECUTE_READWRITE, &old)) return;
+    *(int*)(site + 1) = (int)((DWORD)st_btn - 0x645d33);
+    VirtualProtect(site, 5, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), site, 5);
+    lg("button hook installed\r\n");
+}
+
+/* щелчок по кнопке игре не отдаём (иначе герой пойдёт в эту точку) */
+static void mouse(LPMSG m, int remove) {
+    if (m->message < WM_LBUTTONDOWN || m->message > WM_LBUTTONDBLCLK || !BTN || !btn_drawn) return;
+    int id, st; screen_now(&id, &st);
+    if (id != 1 || st != 2) return;
+    RECT rc; if (!GetClientRect(m->hwnd, &rc) || rc.right < 1 || rc.bottom < 1) return;
+    int x = (short)LOWORD(m->lParam) * 800 / rc.right, y = (short)HIWORD(m->lParam) * 600 / rc.bottom;
+    if (x < BX || x >= BX + BW || y < BY || y >= BY + BH) return;
+    if (remove && m->message != WM_LBUTTONUP) { lg("button: click %d,%d -> open camp\r\n", x, y); open_camp(); }
+    m->message = WM_NULL;
+}
+
 static void tick(void) {
     static DWORD prev = 0; static int busy = 0;
     DWORD now = GetTickCount();
@@ -74,7 +138,12 @@ static void tick(void) {
 
 typedef BOOL (WINAPI *peek_t)(LPMSG, HWND, UINT, UINT, UINT);
 static peek_t real_peek;
-static BOOL WINAPI my_peek(LPMSG m, HWND h, UINT lo, UINT hi, UINT rm) { tick(); return real_peek(m, h, lo, hi, rm); }
+static BOOL WINAPI my_peek(LPMSG m, HWND h, UINT lo, UINT hi, UINT rm) {
+    tick();
+    BOOL r = real_peek(m, h, lo, hi, rm);
+    if (r && m) mouse(m, (rm & PM_REMOVE) != 0);
+    return r;
+}
 
 /* Проверка клавиши живёт в цикле сообщений самой игры (главный поток): подменяем PeekMessageA в таблице импорта.
  * Таймер окна не годился - в игре WM_TIMER не доставлялся. */
@@ -89,6 +158,7 @@ static void setup(void) {
     *slot = (void*)my_peek;
     VirtualProtect(slot, 4, old, &old);
     lg("hooked, key=%d only=%d\r\n", KEY, ONLY);
+    if (BTN) button_install();
     if (GetEnvironmentVariableA("ZONE_PROBE", NULL, 0)) probe_install();
 }
 
@@ -100,7 +170,9 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID r) {
         if (dot) {
             lstrcpyA(dot, ".ini");
             KEY = GetPrivateProfileIntA("inv", "key", VK_F11, p);
-            ONLY = (int)GetPrivateProfileIntA("inv", "screen", -1, p);
+            ONLY = (int)GetPrivateProfileIntA("inv", "screen", 1, p);
+            BTN = GetPrivateProfileIntA("button", "show", 1, p);
+            BX = GetPrivateProfileIntA("button", "x", BX, p); BY = GetPrivateProfileIntA("button", "y", BY, p);
         }
         logf = CreateFileA("zone_inv.log", GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, 0, NULL);
         setup();
