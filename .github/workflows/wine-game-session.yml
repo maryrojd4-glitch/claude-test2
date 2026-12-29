@@ -24,6 +24,9 @@ on:
       asi:
         description: 'install our ASI plugins (1/0)'
         default: '1'
+      zoneinv:
+        description: 'install ei_zone_inv.asi (1/0)'
+        default: '0'
       save:
         description: 'testdata/saves/<name> (installed as saves/<name>)'
         default: 'save6'
@@ -63,6 +66,7 @@ jobs:
           mkdir -p out artifacts
           i686-w64-mingw32-gcc -O1 -Wall -shared -o out/ei_inv_trace.asi asi/inv_trace.c -static -lkernel32 -luser32 -Wl,--enable-stdcall-fixup
           i686-w64-mingw32-gcc -O1 -Wall -shared -o out/ei_inv_grid.asi asi/inv_grid.c -static -lkernel32 -luser32 -Wl,--enable-stdcall-fixup
+          i686-w64-mingw32-gcc -O1 -Wall -shared -o out/ei_zone_inv.asi asi/zone_inv.c -static -lkernel32 -luser32 -Wl,--enable-stdcall-fixup
           file out/*.asi | tee artifacts/asi-build.log
 
       - name: Download and extract complete PZ-1 game archive
@@ -124,6 +128,7 @@ jobs:
         shell: bash
         env:
           WITH_ASI: ${{ inputs.asi }}
+          ZONE_INV: ${{ inputs.zoneinv }}
         run: |
           set -euxo pipefail
           python3 - "${GAME_EXE}" "${RUNNER_TEMP}/dxwrapper" "${GITHUB_WORKSPACE}/out" <<'PY'
@@ -154,6 +159,8 @@ jobs:
           if os.environ.get("WITH_ASI", "1") == "1":
               shutil.copy2(out / "ei_inv_grid.asi", plugins / "ei_inv_grid.asi")
               shutil.copy2(out / "ei_inv_trace.asi", plugins / "ei_inv_trace.asi")
+          if os.environ.get("ZONE_INV") == "1":
+              shutil.copy2(out / "ei_zone_inv.asi", plugins / "ei_zone_inv.asi")
           print(f"Game directory: {game}")
           print((ini).read_text(encoding="utf-8", errors="replace"))
           PY
@@ -226,7 +233,7 @@ jobs:
           export ART="$GITHUB_WORKSPACE/artifacts"
           bash "tools/wine_session/${{ inputs.script }}.sh" 2>&1 | tee artifacts/session.log
           G="$(dirname "$GAME_EXE")"
-          find "$G" -maxdepth 3 -type f \( -iname "inv_grid.log" -o -iname "inv_trace.log" -o -iname "*.log" -o -iname "*.err" \) -exec cp -f {} artifacts/ \;
+          find "$G" -maxdepth 3 -type f \( -iname "inv_grid.log" -o -iname "inv_trace.log" -o -iname "*.log" -o -iname "*.err" -o -iname "zone_inv.log" \) -exec cp -f {} artifacts/ \;
           exit 0
 
       - name: Publish diagnostics as release asset
