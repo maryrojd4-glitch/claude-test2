@@ -39,42 +39,49 @@ static void open_camp(void) {
  * добавляется свой. Начало функции 0x5E70E0 не трогаем - плагин инвентаря ставит туда свой перехват. */
 static int BTN = 1, BX = 706, BY = 168, BW = 92, BH = 60;       /* в координатах интерфейса 800x600 */
 static volatile int btn_drawn = 0;
-DWORD g_hctx = 0;
+DWORD g_hctx = 0, g_hbatch = 0;
+static volatile DWORD btn_wait = 0;
 static float f32(DWORD v) { float f; memcpy(&f, &v, 4); return f; }
 static DWORD dw(float f) { DWORD v; memcpy(&v, &f, 4); return v; }
 typedef void (__attribute__((thiscall)) *quad_t)(void*, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD);
 typedef void* (__attribute__((thiscall)) *batch_t)(void*, int);
 typedef void (__attribute__((thiscall)) *tex_t)(void*, const char*, int, int);
 
+static BYTE* pend_ctx = 0; static DWORD pend_batch = 0;
+
+static int in_list(BYTE* ctx, DWORD batch) {
+    if (!ctx || IsBadReadPtr(ctx + 0xF8, 24)) return 0;
+    DWORD* l = *(DWORD**)(ctx + 0x108); int n = *(int*)(ctx + 0x10C);
+    if (n <= 0 || n > 4096 || IsBadReadPtr(l, n * 4)) return 0;
+    for (int i = 0; i < n; i++) if (l[i] == batch) return n;
+    return 0;
+}
+
+/* рисуем не во время сборки панели (она потом распоряжается своими порциями по номерам), а после неё */
 static void draw_button(BYTE* ctx) {
-    if (IsBadReadPtr(ctx + 0xF8, 8)) return;
+    int count = in_list(ctx, pend_batch);
+    if (!count) return;                                        /* панель уже закрыта */
     int n0 = *(int*)(ctx + 0xFC);
     ((tex_t)0x5FEF20)(ctx, "gipatsys", 3, 0);
     int n = *(int*)(ctx + 0xFC);
     DWORD* list = *(DWORD**)(ctx + 0xF8);
-    if (n != n0 + 1 || n > 64 || IsBadReadPtr(list, n * 4)) { lg("button: texture not loaded\r\n"); return; }
+    if (n != n0 + 1 || n > 64 || IsBadReadPtr(list, n * 4)) { lg("button: texture not loaded (%d -> %d)\r\n", n0, n); return; }
     BYTE* b = (BYTE*)((batch_t)0x5FF3C0)(ctx, 0);
     if (!b) return;
     ((quad_t)0x5E70E0)(b, dw(3.0f), dw(100.0f), dw((float)BX), dw((float)BY), dw((float)(BX + BW)), dw((float)(BY + BH)), 2, 151, 94, 211);
     *(DWORD*)(b + 0x280) = list[n - 1];
-    {   /* проба: вторая копия внутри панели героя и с явными флагами */
-        BYTE* c = (BYTE*)((batch_t)0x5FF3C0)(ctx, 0);
-        if (c) {
-            ((quad_t)0x5E70E0)(c, dw(3.0f), dw(100.0f), dw(190.0f), dw(10.0f), dw(282.0f), dw(70.0f), 2, 151, 94, 211);
-            *(DWORD*)(c + 0x280) = list[n - 1]; *(DWORD*)(c + 8) |= 0x100; *(DWORD*)(c + 0xd4) = 0xff000000; *(DWORD*)(c + 0x220) = 0;
-            lg("probe: flags 8=%08x d4=%08x 220=%08x (first batch 8=%08x d4=%08x 220=%08x)\r\n", *(DWORD*)(c + 8), *(DWORD*)(c + 0xd4), *(DWORD*)(c + 0x220), *(DWORD*)(b + 8), *(DWORD*)(b + 0xd4), *(DWORD*)(b + 0x220));
-        }
-    }
     btn_drawn = 1;
-    lg("button drawn at %d,%d\r\n", BX, BY);
+    lg("button drawn at %d,%d (batches before %d, textures %d)\r\n", BX, BY, count, n);
 }
 
-void __cdecl after_quad(DWORD y1) { if (BTN && (int)f32(y1) == 38) draw_button((BYTE*)g_hctx); }
+void __cdecl after_quad(DWORD y1) {
+    if (BTN && (int)f32(y1) == 38) { pend_ctx = (BYTE*)g_hctx; pend_batch = g_hbatch; btn_wait = GetTickCount(); }
+}
 
 /* вызывается вместо 0x5E70E0: ecx = порция, в стеке 10 аргументов; esi = панель. Сначала родной вызов, потом кнопка */
 __attribute__((naked)) void st_btn(void) {
     __asm__ volatile(
-        "movl %%esi, _g_hctx\n"
+        "movl %%esi, _g_hctx\n movl %%ecx, _g_hbatch\n"
         "pushl 40(%%esp)\n pushl 40(%%esp)\n pushl 40(%%esp)\n pushl 40(%%esp)\n pushl 40(%%esp)\n"
         "pushl 40(%%esp)\n pushl 40(%%esp)\n pushl 40(%%esp)\n pushl 40(%%esp)\n pushl 40(%%esp)\n"
         "movl $0x5e70e0, %%eax\n call *%%eax\n"
@@ -95,7 +102,6 @@ static void button_install(void) {
 
 /* щелчок по кнопке игре не отдаём (иначе герой пойдёт в эту точку) */
 static void mouse(LPMSG m, int remove) {
-    if (m->message >= WM_MOUSEFIRST && m->message <= WM_MOUSELAST && m->message != WM_MOUSEMOVE) lg("probe: msg %x lp=%08x\r\n", m->message, m->lParam);
     if (m->message < WM_LBUTTONDOWN || m->message > WM_LBUTTONDBLCLK || !BTN || !btn_drawn) return;
     int id, st; screen_now(&id, &st);
     if (id != 1 || st != 2) return;
@@ -113,10 +119,7 @@ static void tick(void) {
     busy = 1; prev = now;
     int id, st; screen_now(&id, &st);
     if (id != last_id || st != last_state) { last_id = id; last_state = st; lg("screen=%d state=%d\r\n", id, st); }
-    {
-        static int lb = 0; int d = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
-        if (d != lb) { POINT p; GetCursorPos(&p); lg("probe: lbutton=%d cursor=%d,%d screen=%d\r\n", d, p.x, p.y, id); lb = d; }
-    }
+    if (pend_ctx && id == 1 && st == 2 && now - btn_wait > 300) { BYTE* c = pend_ctx; pend_ctx = 0; draw_button(c); }
     int down = (GetAsyncKeyState(KEY) & 0x8000) != 0;
     if (down && !was_down) {
         if (ONLY < 0 || id == ONLY) { lg("key: open camp from screen %d state %d\r\n", id, st); open_camp(); lg("key: called\r\n"); }
@@ -131,9 +134,13 @@ static peek_t real_peek;
 static BOOL WINAPI my_peek(LPMSG m, HWND h, UINT lo, UINT hi, UINT rm) {
     tick();
     BOOL r = real_peek(m, h, lo, hi, rm);
-    if (r && m) mouse(m, (rm & PM_REMOVE) != 0);
+    if (r && m && (rm & PM_REMOVE)) mouse(m, 1);
     return r;
 }
+
+typedef BOOL (WINAPI *get_t)(LPMSG, HWND, UINT, UINT);
+static get_t real_get;
+static BOOL WINAPI my_get(LPMSG m, HWND h, UINT lo, UINT hi) { BOOL r = real_get(m, h, lo, hi); if (r > 0 && m) mouse(m, 1); return r; }
 
 /* Проверка клавиши живёт в цикле сообщений самой игры (главный поток): подменяем PeekMessageA в таблице импорта.
  * Таймер окна не годился - в игре WM_TIMER не доставлялся. */
@@ -147,6 +154,8 @@ static void setup(void) {
     real_peek = (peek_t)*slot;
     *slot = (void*)my_peek;
     VirtualProtect(slot, 4, old, &old);
+    slot = (void**)0x73b454;
+    if (VirtualProtect(slot, 4, PAGE_READWRITE, &old)) { real_get = (get_t)*slot; *slot = (void*)my_get; VirtualProtect(slot, 4, old, &old); }
     lg("hooked, key=%d only=%d\r\n", KEY, ONLY);
     if (BTN) button_install();
 }
