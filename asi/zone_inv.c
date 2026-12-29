@@ -33,6 +33,29 @@ static void open_camp(void) {
     __asm__ volatile("pushl $5\n call *%3" : "=a"(ax), "=c"(cx), "=d"(dx) : "r"((DWORD)0x578b00), "1"((DWORD)0x7afea5) : "memory", "cc");
 }
 
+/* разведка (переменная окружения ZONE_PROBE=1): все плоские квадраты 0x5E70E0 - кто и где рисует */
+BYTE* tr_quad;
+void __cdecl probe_quad(DWORD* sp, DWORD batch) {
+    static int n = 0;
+    if (n >= 1500 || IsBadReadPtr(sp, 44)) return;
+    float* q = (float*)(sp + 3); int id, st; screen_now(&id, &st); n++;
+    lg("Q scr=%d ret=%08x batch=%08x esi=%08x ebx=%08x edi=%08x r=%d,%d,%d,%d z10=%d uv=%d,%d,%d,%d\r\n", id, sp[0], batch,
+       sp[-7], sp[-4], sp[-8], (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)(*(float*)(sp + 1) * 10), sp[7], sp[8], sp[9], sp[10]);
+}
+__attribute__((naked)) void st_quad(void) {
+    __asm__ volatile("pushal\n leal 32(%%esp), %%eax\n pushl %%ecx\n pushl %%eax\n call _probe_quad\n addl $8, %%esp\n popal\n jmp *_tr_quad\n" ::);
+}
+static void probe_install(void) {
+    static const BYTE q[] = {0x83, 0xec, 0x10, 0x53, 0x8b, 0xd9};
+    if (memcmp((void*)0x5e70e0, q, 6)) return;
+    tr_quad = (BYTE*)VirtualAlloc(NULL, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    memcpy(tr_quad, q, 6); tr_quad[6] = 0xE9; *(DWORD*)(tr_quad + 7) = 0x5e70e6 - (DWORD)(tr_quad + 11);
+    BYTE j[6] = {0xE9, 0, 0, 0, 0, 0x90}; *(DWORD*)(j + 1) = (DWORD)st_quad - 0x5e70e5;
+    DWORD old; VirtualProtect((void*)0x5e70e0, 6, PAGE_EXECUTE_READWRITE, &old);
+    memcpy((void*)0x5e70e0, j, 6); VirtualProtect((void*)0x5e70e0, 6, old, &old);
+    lg("probe installed\r\n");
+}
+
 static void tick(void) {
     static DWORD prev = 0; static int busy = 0;
     DWORD now = GetTickCount();
@@ -66,6 +89,7 @@ static void setup(void) {
     *slot = (void*)my_peek;
     VirtualProtect(slot, 4, old, &old);
     lg("hooked, key=%d only=%d\r\n", KEY, ONLY);
+    if (GetEnvironmentVariableA("ZONE_PROBE", NULL, 0)) probe_install();
 }
 
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID r) {
