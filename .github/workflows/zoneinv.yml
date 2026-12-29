@@ -1,0 +1,39 @@
+name: zoneinv
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: mingw
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-i686
+      - name: build
+        run: |
+          mkdir -p out
+          i686-w64-mingw32-gcc -O1 -Wall -shared -o out/ei_zone_inv.asi asi/zone_inv.c -static -lkernel32 -luser32 -Wl,--enable-stdcall-fixup
+          printf '[inv]\r\nkey=122\r\nscreen=1\r\n[button]\r\nshow=1\r\nx=706\r\ny=168\r\n' > out/ei_zone_inv.ini
+          cat > out/README.txt <<'TXT'
+          Экран «Экипировка» прямо из игровой зоны.
+
+          Установка (в КОПИЮ игры): ei_zone_inv.asi и ei_zone_inv.ini положите туда же, где лежит ei_inv_grid.asi.
+          Другие файлы игры не меняются.
+
+          В зоне под миникартой появляется кнопка лагеря (сундук с мечами), как на глобальной карте.
+          Щелчок по ней или клавиша F11 открывает экран. Кнопка выхода на экране или Esc возвращают в зону.
+
+          Настройка (ei_zone_inv.ini): key - код клавиши (122 = F11); x, y - место кнопки (экран 800x600); show=0 - без кнопки.
+
+          Проверено только в облачной копии игры (Wine, 800x600), с «Новой игры».
+          Не проверено: загрузка сохранения, бой, идёт ли время в зоне при открытом экране.
+          Если что-то не так - пришлите скриншот и zone_inv.log (лежит рядом с game.exe).
+          TXT
+          (cd out && zip -q ../zone_inv.zip *)
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete zone-inv -y --cleanup-tag 2>/dev/null || true
+          gh release create zone-inv zone_inv.zip --title "Экипировка из игровой зоны" --notes "README внутри. Ставить в копию игры."
