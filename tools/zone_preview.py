@@ -9,6 +9,7 @@ import minimap
 import mob_scene
 import mpr_parser
 import zone_gen
+import zone_picture
 from resfile import ResFile
 
 
@@ -26,7 +27,13 @@ def preview(game, spec, out, size=640):
             (150, 200, 60) if t.startswith('naflbu') else (10, 50, 10))
         r = 7 if t.startswith('stwa') else 3
         d.ellipse([x - r, y - r, x + r, y + r], fill=color)
-    for rect, color in ((spec.get('deploy'), (255, 230, 0)), ((spec.get('exit') or {}).get('remove'), (255, 40, 40))):
+    if spec.get('picture'):                      # в описании пиксели снимка - переводим в мир
+        frame = zone_picture.Frame(spec, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'zones'))
+        spec = zone_picture.convert(spec, frame)
+    marks = [(spec.get('deploy'), (255, 230, 0)), ((spec.get('exit') or {}).get('remove'), (255, 40, 40))]
+    marks += [(e.get('remove'), (255, 40, 40)) for e in spec.get('exits') or []]
+    marks += [(e.get('deploy'), (255, 230, 0)) for e in (spec.get('exits') or [])[:1]]
+    for rect, color in marks:
         if rect:
             d.rectangle([p(rect[0], rect[3]), p(rect[2], rect[1])], outline=color, width=3)
     img.save(out)

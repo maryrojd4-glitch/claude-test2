@@ -1,0 +1,258 @@
+"""Зона по картинке «вид сверху»: текстуры земли собираются из самой картинки, рельеф и лес - по разметке.
+
+Все точки в spec['picture'] и связанные с ним - в ПИКСЕЛЯХ картинки (x вправо, y вниз); convert() переводит
+их в мировые координаты. Вокруг картинки добавляется кайма border единиц (скалы), чтобы у выходов не было
+дымки края карты.
+
+spec['picture']: {file, border, floor, water_level, water_depth, plateau: {from, to, h}}
+spec['open']    [многоугольник, ...]                     - проходимые площадки
+spec['corridors'] [{points, width}]                      - проходы, каньоны, тропы (ширина в пикселях)
+spec['massifs']  [{at, r, h}]                            - где скалы выше (h - высота над полом)
+spec['outcrops'] [{at, r, h}]                            - отдельные скалы посреди площадок
+"""
+import math
+import os
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+import mmp_parser
+import mmp_writer
+import mpr_parser
+from resfile import ResFile
+
+N_ATLAS = 8
+CLASSES = {'grass': (0, (3, 4, 5, 6, 7)), 'ground': (1, (1,)), 'rock': (4, (48, 49)), 'water': (6, (0,))}
+
+
+class Frame:
+    def __init__(self, spec, base_dir):
+        p = spec['picture']
+        self.img = Image.open(os.path.join(base_dir, p['file'])).convert('RGB')
+        nx, ny = spec['size']
+        self.border = p.get('border', 32)
+        self.w, self.h = nx * 32, ny * 32
+        self.scale = (self.w - 2 * self.border) / self.img.width          # единиц на пиксель
+        self.scale_y = (self.h - 2 * self.border) / self.img.height
+
+    def pt(self, q):
+        return [self.border + q[0] * self.scale, self.border + (self.img.height - q[1]) * self.scale_y]
+
+    def rect(self, r):
+        a, b = self.pt(r[:2]), self.pt(r[2:])
+        return [round(min(a[0], b[0])), round(min(a[1], b[1])), round(max(a[0], b[0])), round(max(a[1], b[1]))]
+
+    def padded(self, px_per_unit=4):
+        """Картинка вместе с каймой (отражение краёв), строка 0 = север, px_per_unit пикселей на единицу."""
+        W, H, b = self.w * px_per_unit, self.h * px_per_unit, self.border * px_per_unit
+        core = np.asarray(self.img.resize((W - 2 * b, H - 2 * b), Image.LANCZOS))
+        return np.pad(core, ((b, b), (b, b), (0, 0)), mode='reflect')
+
+
+def convert(spec, frame):
+    """Выходы, старт, лес и камни из пикселей в мировые координаты (для общих шагов zone_gen)."""
+    s = dict(spec)
+    s['deploy'] = frame.rect(spec['exits'][0]['deploy'])
+    s['exits'] = [dict(e, remove=frame.rect(e['remove']), deploy=frame.rect(e['deploy'])) for e in spec['exits']]
+    for key in ('forests', 'scatter'):
+        s[key] = [dict(g, at=frame.pt(g['at']), r=g['r'] * frame.scale) for g in spec.get(key, [])]
+    s['objects'] = [dict(o, at=frame.pt(o['at'])) for o in spec.get('objects', [])]
+    return s
+
+
+def _distance(mask):
+    """Расстояние (в клетках) до ближайшей True-клетки, двухпроходная «фаска»."""
+    h, w = mask.shape
+    d = [[0.0 if mask[y, x] else 1e9 for x in range(w)] for y in range(h)]
+    for ys, xs, nb in ((range(h), range(w), ((-1, 0, 1.0), (0, -1, 1.0), (-1, -1, 1.414), (-1, 1, 1.414))),
+                       (range(h - 1, -1, -1), range(w - 1, -1, -1), ((1, 0, 1.0), (0, 1, 1.0), (1, 1, 1.414), (1, -1, 1.414)))):
+        for y in ys:
+            row = d[y]
+            for x in xs:
+                v = row[x]
+                for dy, dx, c in nb:
+                    yy, xx = y + dy, x + dx
+                    if 0 <= yy < h and 0 <= xx < w and d[yy][xx] + c < v:
+                        v = d[yy][xx] + c
+                row[x] = v
+    return np.array(d)
+
+
+def _water_mask(img):
+    """Вода - по синему цвету картинки (с очисткой одиночных точек)."""
+    a = np.asarray(img, np.int16)
+    m = (a[..., 2] > a[..., 0] + 22) & (a[..., 2] > a[..., 1] + 6) & (a[..., 2] > 40)
+    im = Image.fromarray((m * 255).astype(np.uint8))
+    im = im.filter(ImageFilter.MinFilter(5)).filter(ImageFilter.MaxFilter(5))
+    return np.asarray(im) > 127
+
+
+def _world_masks(spec, frame):
+    """(проходимое, вода) - растры (h+1, w+1), строка 0 = юг."""
+    W, H = frame.w + 1, frame.h + 1
+    walk = Image.new('L', (W, H), 0)
+    d = ImageDraw.Draw(walk)
+    for poly in spec.get('open', []):
+        d.polygon([tuple(frame.pt(q)) for q in poly], fill=255)
+    for c in spec.get('corridors', []):
+        pts = [tuple(frame.pt(q)) for q in c['points']]
+        width = max(1, round(c['width'] * frame.scale))
+        d.line(pts, fill=255, width=width)
+        for x, y in pts:
+            d.ellipse([x - width / 2, y - width / 2, x + width / 2, y + width / 2], fill=255)
+    water = Image.new('L', (W, H), 0)
+    src = _water_mask(frame.img)
+    core_w, core_h = frame.w - 2 * frame.border + 1, frame.h - 2 * frame.border + 1
+    core = Image.fromarray((src * 255).astype(np.uint8)).resize((core_w, core_h), Image.BILINEAR)
+    water.paste(core.transpose(Image.FLIP_TOP_BOTTOM), (frame.border, frame.border))
+    wd = ImageDraw.Draw(water)
+    for c in spec.get('water_lines', []):                      # продолжение реки за край картинки
+        wd.line([tuple(frame.pt(q)) for q in c['points']], fill=255, width=max(1, round(c['width'] * frame.scale)))
+    return np.array(walk) > 127, np.array(water) > 127
+
+
+def landscape(spec, frame):
+    """(высоты, уровень воды/NaN, маска свободных проходов) - строка 0 = юг."""
+    from zone_gen import _noise, _smooth
+    p = spec['picture']
+    walk, water = _world_masks(spec, frame)
+    h, w = walk.shape
+    Y, X = np.mgrid[0:h, 0:w].astype(float)
+    seed = spec.get('seed', 1)
+    floor = p.get('floor', 9.0) + 0.35 * _noise((h, w), 12, seed)
+    pl = p.get('plateau')
+    if pl:                                                     # пол поднимается к северу
+        y0, y1 = frame.pt((0, pl['from']))[1], frame.pt((0, pl['to']))[1]
+        floor = floor + pl['h'] * np.clip((Y - y0) / (y1 - y0), 0, 1)
+
+    cap = np.full((h, w), float(p.get('rock', 11.0)))
+    for m in spec.get('massifs', []):
+        c, r = frame.pt(m['at']), m['r'] * frame.scale
+        k = _smooth(1.6 * (1 - np.hypot(X - c[0], Y - c[1]) / r))
+        cap = cap * (1 - k) + m['h'] * k
+    d = _distance(walk)
+    rough = 0.82 + 0.3 * _noise((h, w), 7, seed + 1) + 0.12 * _noise((h, w), 3, seed + 2)
+    rise = np.minimum(np.maximum(d - 0.6, 0) * 2.1, cap * rough)
+    # крупные складки скал - по светлоте самой картинки
+    grey = Image.fromarray(np.asarray(frame.padded(1))).convert('L')
+    lum = np.asarray(grey, float) - np.asarray(grey.filter(ImageFilter.GaussianBlur(7)), float)
+    k = np.array([1, 4, 6, 4, 1], float) / 16  # PIL не размывает вещественные изображения
+    for axis in (0, 1):
+        lum = np.apply_along_axis(np.convolve, axis, lum, k, 'same')
+    lum = np.asarray(Image.fromarray(lum.astype(np.float32)).resize((w, h)))[::-1]
+    rise = rise + np.clip(lum / 25.0, -1, 1) * 1.6 * _smooth((d - 2) / 3.0)
+    H = floor + rise
+    for o in spec.get('outcrops', []):
+        c, r = frame.pt(o['at']), o['r'] * frame.scale
+        H += o['h'] * _smooth(1.8 * (1 - np.hypot(X - c[0], Y - c[1]) / r))
+
+    level, depth = p.get('water_level', 6.0), p.get('water_depth', 2.0)
+    out = _distance(water)                                     # от воды наружу: берег - склон вниз к воде
+    inner = _distance(~water)                                  # внутрь: дно
+    bank = level + 0.15 + np.maximum(out - 1.0, 0) * 0.75
+    H = np.where(~water, np.minimum(H, bank), H)
+    H = np.where(~water, np.maximum(H, level + 0.25), H)
+    H = np.where(water, level - 0.35 - (depth - 0.35) * _smooth((inner - 1) / 3.0), H)
+    W = np.where(_distance(water) <= 1.5, level, np.nan)
+    H = np.clip(H, 0.3, p.get('max_z', 32.0) - 0.5)
+    return H, W, walk & ~water
+
+
+def _detail(res, template):
+    """Мелкая фактура из плиток зоны-образца: {класс: [(64,64,3) без среднего цвета]}."""
+    atlas = {}
+    out = {}
+    for name, (_type, indices) in CLASSES.items():
+        out[name] = []
+        for i in indices:
+            tex = 0
+            if tex not in atlas:
+                with res.open('%s%03d.mmp' % (template, tex)) as f:
+                    w, h, rgba = mmp_parser.parse(f.read()).rgba_mip0()
+                atlas[tex] = Image.frombytes('RGBA', (w, h), rgba).convert('RGB')
+            u, v = i % 8, 7 - i // 8
+            patch = atlas[tex].crop((u * 64, v * 64, u * 64 + 64, v * 64 + 64))
+            blur = patch.filter(ImageFilter.GaussianBlur(6))
+            out[name].append(np.asarray(patch, float) - np.asarray(blur, float))
+    return out
+
+
+def _classify(c):
+    r, g, b = c.reshape(-1, 3).mean(axis=0)
+    if b > r + 16 and b > g + 4:
+        return 'water'
+    if g > r + 4 and g > b + 4:
+        return 'grass'
+    if r > b + 16:
+        return 'ground'
+    return 'rock'
+
+
+def quantize(frame, count=N_ATLAS * 64, iterations=14, seed=1):
+    """Клетки 2x2 единицы -> count образцов с учётом поворотов. -> (образцы (n,8,8,3), номер, поворот) по клеткам;
+    ряд 0 = север. Игра показывает плитку повернутой по часовой на rot*90, поэтому клетка ищется как rot90(клетка, rot)."""
+    img = frame.padded(4).astype(np.float32)                  # 8 пикселей на клетку
+    th, tw = img.shape[0] // 8, img.shape[1] // 8
+    tiles = img.reshape(th, 8, tw, 8, 3).transpose(0, 2, 1, 3, 4).reshape(-1, 8, 8, 3)
+    rots = np.stack([np.rot90(tiles, k, axes=(1, 2)).reshape(len(tiles), -1) for k in range(4)], axis=1)
+    rng = np.random.RandomState(seed)
+    centers = rots[rng.choice(len(tiles), count, replace=False), 0].copy()
+    norm = (rots ** 2).sum(axis=2)
+    for _ in range(iterations):
+        which = np.zeros(len(tiles), int)
+        rot = np.zeros(len(tiles), int)
+        err = np.zeros(len(tiles))
+        cn = (centers ** 2).sum(axis=1)
+        for a in range(0, len(tiles), 2000):
+            part = rots[a:a + 2000]
+            d = norm[a:a + 2000, :, None] - 2 * (part.reshape(-1, part.shape[2]) @ centers.T).reshape(len(part), 4, -1) + cn
+            flat = d.reshape(len(part), -1).argmin(axis=1)
+            rot[a:a + 2000], which[a:a + 2000] = flat // count, flat % count
+            err[a:a + 2000] = d.reshape(len(part), -1).min(axis=1)
+        chosen = rots[np.arange(len(tiles)), rot]
+        total = np.zeros_like(centers)
+        np.add.at(total, which, chosen)
+        n = np.bincount(which, minlength=count)
+        centers = total / np.maximum(n, 1)[:, None]
+        empty = np.flatnonzero(n == 0)
+        if len(empty):                                         # пустые образцы - на самые непохожие клетки
+            worst = np.argsort(err)[::-1][:len(empty)]
+            centers[empty] = chosen[worst]
+    return centers.reshape(count, 8, 8, 3), which.reshape(th, tw), rot.reshape(th, tw)
+
+
+def textures(frame, textures_res, template, name, gain=1.12):
+    """Пишет атласы name000..007 в textures.res. -> (сетка плиток [ry][tx] = (текстура, номер, поворот),
+    ry = 0 - юг; типы плиток на 512 номеров)."""
+    centers, which, rot = quantize(frame)
+    types = []
+    with ResFile(textures_res) as res:
+        detail = _detail(res, template)
+    atlases = [Image.new('RGB', (512, 512)) for _ in range(N_ATLAS)]
+    rng = np.random.RandomState(7)
+    for i, c in enumerate(centers):
+        cls = _classify(c)
+        types.append(CLASSES[cls][0])
+        big = np.asarray(Image.fromarray(np.clip(c * gain, 0, 255).astype(np.uint8)).resize((64, 64), Image.BICUBIC), float)
+        d = detail[cls][rng.randint(len(detail[cls]))]
+        tile = Image.fromarray(np.clip(big + d * (0.35 if cls == 'water' else 0.8), 0, 255).astype(np.uint8))
+        tex, idx = divmod(i, 64)
+        atlases[tex].paste(tile, ((idx % 8) * 64, (7 - idx // 8) * 64))
+    with ResFile(textures_res, 'a') as res:
+        for t, atlas in enumerate(atlases):
+            with res.open('%s%03d.mmp' % (name, t), 'w') as f:
+                f.write(mmp_writer.write_mmp(atlas, 'dxt1'))
+    th = which.shape[0]
+    grid = [[(int(which[th - 1 - ry, tx]) // 64, int(which[th - 1 - ry, tx]) % 64, int(rot[th - 1 - ry, tx]))
+             for tx in range(which.shape[1])] for ry in range(th)]
+    return grid, types
+
+
+def minimap(frame):
+    """Мини-карта 256x256 прямо из картинки (в мини-карте игры верх = юг)."""
+    img = Image.fromarray(frame.padded(2)).transpose(Image.FLIP_TOP_BOTTOM)
+    k = 256 / max(img.size)
+    img = img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS)
+    out = Image.new('RGB', (256, 256))
+    out.paste(img, (0, 0))
+    return out

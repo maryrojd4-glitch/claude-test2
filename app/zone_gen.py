@@ -35,6 +35,7 @@ import mob_parser
 import mob_scene
 import mpr_parser
 import mpr_writer
+import zone_picture
 import terrain_edit
 import zone_factory
 
@@ -161,9 +162,10 @@ def landscape(spec):
     return H, W, path
 
 
-def build_mpr(spec, mpr):
-    """Записывает рельеф, плитки и воду в заготовку mpr (плоскую, нужного размера)."""
-    H, W, path = landscape(spec)
+def build_mpr(spec, mpr, land=None, grid=None):
+    """Записывает рельеф, плитки и воду в заготовку mpr (плоскую, нужного размера).
+    land = (H, W, path) и grid = плитки [ry][tx] - если посчитаны заранее (зона по картинке)."""
+    H, W, path = land if land is not None else landscape(spec)
     rng = random.Random(spec.get('seed', 1))
     for wy in range(mpr.world_h + 1):
         for wx in range(mpr.world_w + 1):
@@ -185,7 +187,10 @@ def build_mpr(spec, mpr):
                 tile = rng.choice(GROUND)
             else:
                 tile = rng.choice(GRASS)
-            terrain_edit.paint_tile(mpr, x0, y0, tile[0], tile[1], rng.randrange(4))
+            turn = rng.randrange(4)
+            if grid is not None:
+                tile, turn = grid[ty][tx][:2], grid[ty][tx][2]
+            terrain_edit.paint_tile(mpr, x0, y0, tile[0], tile[1], turn)
             if wet:
                 level = float(np.nanmean(water))
                 sx, sy, col, row = tx // 16, ty // 16, tx % 16, ty % 16
@@ -199,6 +204,10 @@ def build_mpr(spec, mpr):
                         lv = water[dy, dx] if np.isfinite(water[dy, dx]) else level
                         terrain_edit._set_water_z(mpr, x0 + dx, y0 + dy, round(lv * 65535.0 / mpr.max_z))
     return H, W, path
+
+
+def _exits(spec):
+    return spec.get('exits') or ([spec['exit']] if spec.get('exit') else [])
 
 
 def _free(spec, H, W, path, x, y, margin=2.0):
@@ -216,8 +225,7 @@ def _free(spec, H, W, path, x, y, margin=2.0):
         r = spec.get(key)
         if r and r[0] - margin - 3 <= x <= r[2] + margin + 3 and r[1] - margin - 3 <= y <= r[3] + margin + 3:
             return False
-    ex = spec.get('exit') or {}
-    for r in (ex.get('remove'), ex.get('deploy')):
+    for r in [r for e in _exits(spec) for r in (e.get('remove'), e.get('deploy'))]:
         if r and r[0] - margin <= x <= r[2] + margin and r[1] - margin <= y <= r[3] + margin:
             return False
     return True
@@ -304,7 +312,7 @@ def reachability(mob_path, start_rect, goal_rect):
     return bool(labels(start_rect) & labels(goal_rect))
 
 
-def generate(spec, game):
+def generate(spec, game, base_dir='.'):
     """Создаёт зону в копии игры game. -> отчёт dict."""
     low = {n.lower(): os.path.join(game, n) for n in os.listdir(game)}
     maps, res = low['maps'], low['res']
@@ -316,7 +324,17 @@ def generate(spec, game):
     mob = os.path.join(maps, name + '.mob')
     lmp = os.path.join(maps, name + '-lmp.mob')
     mpr = mpr_parser.parse(mpr_path)
-    H, W, path = build_mpr(spec, mpr)
+    if spec.get('picture'):
+        tex = os.path.join(res, 'textures.res')
+        frame = zone_picture.Frame(spec, base_dir)
+        mpr.max_z = spec['picture'].get('max_z', 32.0)
+        grid, types = zone_picture.textures(frame, tex, template, name)
+        mpr.tile_types = types + list(mpr.tile_types[len(types):])
+        land = zone_picture.landscape(spec, frame)
+        spec = zone_picture.convert(spec, frame)
+        H, W, path = build_mpr(spec, mpr, land, grid)
+    else:
+        H, W, path = build_mpr(spec, mpr)
     mpr_writer.write(mpr, mpr_path)
     objects = plan_objects(spec, H, W, path)
     place_objects(mob, objects, maps, spec.get('seed', 1))
@@ -336,9 +354,11 @@ def generate(spec, game):
         report['edge_margin'] = min(cx - rx, cy - ry, nx * 32 - cx - rx, ny * 32 - cy - ry)
         if report['edge_margin'] < EDGE_MARGIN:
             report['warning'] = 'долина ближе %d к краю карты: увеличьте size' % EDGE_MARGIN
-    ex = spec.get('exit')
-    if ex and spec.get('deploy'):
-        report['exit_reachable'] = reachability(mob, spec['deploy'], ex['remove'])
+    if _exits(spec) and spec.get('deploy'):
+        each = [reachability(mob, spec['deploy'], e['remove']) for e in _exits(spec)]
+        report['exit_reachable'] = all(each)
+        report['exits'] = each
+        report['rects'] = {'deploy': spec['deploy'], 'exits': [[e['remove'], e['deploy']] for e in _exits(spec)]}
     return report
 
 

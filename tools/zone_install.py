@@ -15,6 +15,7 @@ import mmp_writer
 import mpr_parser
 import safesave
 import zone_gen
+import zone_picture
 from resfile import ResFile
 
 
@@ -48,6 +49,18 @@ def redirect_start(text, spec):
     e1 = next(i for i, l in enumerate(out) if l.split()[:2] == ['#exit', '1'])
     out[after('#deploy', e1)] = rect(spec['deploy'])
     out[after('#view', e1)] = '%g%s' % (spec.get('view', 0), eol)
+    exits = spec.get('exits') or []
+    if len(exits) > 1:                   # два выхода из картинки: первый (он же старт) и второй
+        for n, e in enumerate(exits[:2], 1):
+            i = next(i for i, l in enumerate(out) if l.split()[:2] == ['#exit', str(n)])
+            out[i + 1] = '%s %d%s' % (e.get('to', 'bz1g'), e.get('to_exit', 1), eol)
+            d = after('#deploy', i)
+            out[d] = rect(e['deploy'])
+            if n == 1:
+                v = after('#view', i)
+                out[v + 1:v + 1] = ['#remove' + eol, rect(e['remove'])]
+            else:
+                out[after('#remove', i)] = rect(e['remove'])
     ex = spec.get('exit')
     if ex:
         e2 = next(i for i, l in enumerate(out) if l.split()[:2] == ['#exit', '2'])
@@ -57,11 +70,14 @@ def redirect_start(text, spec):
     return ''.join(lines[:start] + out + lines[end:])
 
 
-def add_minimap(game_res, maps, name):
-    mpr = mpr_parser.parse(os.path.join(maps, name + '.mpr'))
+def add_minimap(game_res, maps, name, spec=None, base_dir='.'):
     tex = os.path.join(game_res, 'textures.res')
-    with ResFile(tex) as res:
-        img = minimap.render(mpr, res)
+    if spec and spec.get('picture'):
+        img = zone_picture.minimap(zone_picture.Frame(spec, base_dir))
+    else:
+        mpr = mpr_parser.parse(os.path.join(maps, name + '.mpr'))
+        with ResFile(tex) as res:
+            img = minimap.render(mpr, res)
     data = mmp_writer.write_mmp(img, 'dxt1')
     with ResFile(tex, 'a') as res:
         with res.open(name + 'map.mmp', 'w') as f:
@@ -73,15 +89,22 @@ def main(game, spec_path, test_start, spawn=''):
     sub = {n.lower(): os.path.join(game, n) for n in os.listdir(game)}
     maps, res = sub['maps'], sub['res']
     texts = os.path.join(res, 'texts.res')
-    if 'deploy' not in spec:
+    base_dir = os.path.dirname(os.path.abspath(spec_path))
+    if 'deploy' not in spec and 'picture' not in spec:
         cx, cy = spec['size'][0] * 16, spec['size'][1] * 16
         spec['deploy'] = [cx - 4, cy - 4, cx + 4, cy + 4]
-    report = zone_gen.generate(spec, game)
-    add_minimap(res, maps, spec['name'])
+    report = zone_gen.generate(spec, game, base_dir)
+    add_minimap(res, maps, spec['name'], spec, base_dir)
+    if spec.get('picture'):                      # в map.txt идут уже мировые координаты
+        r = report['rects']
+        spec = dict(spec, deploy=r['deploy'], exits=[dict(e, remove=a, deploy=d)
+                    for e, (a, d) in zip(spec['exits'], r['exits'])])
     if test_start:
         if spawn:                                  # проверка: поставить Зака в другую точку (зона та же)
             x, y = (float(v) for v in spawn.split(','))
             spec = dict(spec, deploy=[x - 3, y - 3, x + 3, y + 3])
+            if spec.get('exits'):
+                spec['exits'] = [dict(spec['exits'][0], deploy=spec['deploy'])] + spec['exits'][1:]
         write_res_text(texts, 'map.txt', redirect_start(read_map_txt(texts), spec))
     print('ZONE', spec['name'], json.dumps(report))
     if report.get('exit_reachable') is False:
