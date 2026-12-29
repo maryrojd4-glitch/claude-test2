@@ -188,13 +188,34 @@ def _classify(c):
     return 'rock'
 
 
-def quantize(frame, count=N_ATLAS * 64, iterations=14, seed=1):
-    """Клетки 2x2 единицы -> count образцов с учётом поворотов. -> (образцы (n,8,8,3), номер, поворот) по клеткам;
-    ряд 0 = север. Игра показывает плитку повернутой по часовой на rot*90, поэтому клетка ищется как rot90(клетка, rot)."""
+def _soften(img, H):
+    """На крутых склонах вид сверху растягивается по всей стене, и пиксельный шум снимка превращается в
+    пятнистые квадраты. Там берём сглаженный цвет снимка."""
+    gy, gx = np.gradient(np.asarray(H, float))
+    steep = np.clip((np.hypot(gx, gy) - 0.5) / 1.0, 0, 1)[::-1]              # строка 0 = север
+    th, tw = img.shape[:2]
+    k = np.asarray(Image.fromarray(steep.astype(np.float32)).resize((tw, th), Image.BILINEAR))[..., None]
+    soft = np.asarray(Image.fromarray(img.astype(np.uint8)).filter(ImageFilter.GaussianBlur(5)), np.float32)
+    return img * (1 - 0.8 * k) + soft * 0.8 * k
+
+
+def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1):
+    """Клетки 2x2 единицы -> count образцов с учётом поворотов. -> (образцы (n,10,10,3), номер, поворот) по клеткам;
+    ряд 0 = север. Игра показывает плитку повернутой по часовой на rot*90, поэтому клетка ищется как rot90(клетка, rot).
+    Клетка берётся с полем в 1 пиксель (чтобы увеличенные плитки стыковались без швов), края клетки весят больше."""
     img = frame.padded(4).astype(np.float32)                  # 8 пикселей на клетку
+    if H is not None:
+        img = _soften(img, H)
     th, tw = img.shape[0] // 8, img.shape[1] // 8
-    tiles = img.reshape(th, 8, tw, 8, 3).transpose(0, 2, 1, 3, 4).reshape(-1, 8, 8, 3)
-    rots = np.stack([np.rot90(tiles, k, axes=(1, 2)).reshape(len(tiles), -1) for k in range(4)], axis=1)
+    big = np.pad(img, ((1, 1), (1, 1), (0, 0)), mode='edge')
+    tiles = np.stack([big[y * 8:y * 8 + 10, x * 8:x * 8 + 10] for y in range(th) for x in range(tw)])
+    weight = np.full((10, 10, 1), 0.3, np.float32)
+    weight[1:9, 1:9] = 1.8
+    weight[2:8, 2:8] = 1.0
+    weight = np.broadcast_to(weight, (10, 10, 3))
+    sw = np.sqrt(weight).reshape(-1)
+    rots = np.stack([np.rot90(tiles, k, axes=(1, 2)).reshape(len(tiles), -1) * sw for k in range(4)],
+                    axis=1).astype(np.float32)
     rng = np.random.RandomState(seed)
     centers = rots[rng.choice(len(tiles), count, replace=False), 0].copy()
     norm = (rots ** 2).sum(axis=2)
@@ -218,24 +239,29 @@ def quantize(frame, count=N_ATLAS * 64, iterations=14, seed=1):
         if len(empty):                                         # пустые образцы - на самые непохожие клетки
             worst = np.argsort(err)[::-1][:len(empty)]
             centers[empty] = chosen[worst]
-    return centers.reshape(count, 8, 8, 3), which.reshape(th, tw), rot.reshape(th, tw)
+    return (centers / sw).reshape(count, 10, 10, 3), which.reshape(th, tw), rot.reshape(th, tw)
 
 
-def textures(frame, textures_res, template, name, gain=1.12):
+def textures(frame, textures_res, template, name, H=None, gain=1.12):
     """Пишет атласы name000..007 в textures.res. -> (сетка плиток [ry][tx] = (текстура, номер, поворот),
     ry = 0 - юг; типы плиток на 512 номеров)."""
-    centers, which, rot = quantize(frame)
+    centers, which, rot = quantize(frame, H)
     types = []
     with ResFile(textures_res) as res:
         detail = _detail(res, template)
     atlases = [Image.new('RGB', (512, 512)) for _ in range(N_ATLAS)]
     rng = np.random.RandomState(7)
     for i, c in enumerate(centers):
-        cls = _classify(c)
+        cls = _classify(c[1:9, 1:9])
         types.append(CLASSES[cls][0])
-        big = np.asarray(Image.fromarray(np.clip(c * gain, 0, 255).astype(np.uint8)).resize((64, 64), Image.BICUBIC), float)
-        d = detail[cls][rng.randint(len(detail[cls]))]
-        tile = Image.fromarray(np.clip(big + d * (0.35 if cls == 'water' else 0.8), 0, 255).astype(np.uint8))
+        big = Image.fromarray(np.clip(c * gain, 0, 255).astype(np.uint8)).resize((80, 80), Image.BICUBIC)
+        big = np.asarray(big.crop((8, 8, 72, 72)), float)
+        look, amount = {'water': ('water', 0.35), 'grass': ('grass', 0.9), 'ground': ('rock', 0.55),
+                        'rock': ('rock', 0.9)}[cls]
+        d = detail[look][rng.randint(len(detail[look]))]
+        # на тёмных плитках фактура слабее, иначе они превращаются в рябь
+        amount *= np.clip(big.mean() / 110.0, 0.45, 1.0)
+        tile = Image.fromarray(np.clip(big + d * amount, 0, 255).astype(np.uint8))
         tex, idx = divmod(i, 64)
         atlases[tex].paste(tile, ((idx % 8) * 64, (7 - idx // 8) * 64))
     with ResFile(textures_res, 'a') as res:
