@@ -331,7 +331,8 @@ def generate(spec, game, base_dir='.'):
         land = zone_picture.landscape(spec, frame)
         n_atlas = int(spec['picture'].get('atlases', zone_picture.N_ATLAS))
         grid, types = zone_picture.textures(frame, tex, template, name, land[0], n_atlas=n_atlas,
-                                            strength=float(spec['picture'].get('detail', 1.0)))
+                                            strength=float(spec['picture'].get('detail', 1.0)),
+                                            blur=float(spec['picture'].get('blur', 0.0)))
         mpr.n_texture, mpr.n_tile = n_atlas, 64 * n_atlas
         mpr.tile_types = types + list(mpr.tile_types[len(types):])[:max(0, 64 * n_atlas - len(types))]
         spec = zone_picture.convert(spec, frame)

@@ -201,13 +201,15 @@ def _soften(img, H):
     return img * (1 - 0.8 * k) + soft * 0.8 * k
 
 
-def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1):
+def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1, blur=0.0):
     """Клетки 2x2 единицы -> count образцов с учётом поворотов. -> (образцы (n,10,10,3), номер, поворот) по клеткам;
     ряд 0 = север. Игра показывает плитку повернутой по часовой на rot*90, поэтому клетка ищется как rot90(клетка, rot).
     Клетка берётся с полем в 1 пиксель (чтобы увеличенные плитки стыковались без швов), края клетки весят больше."""
     img = frame.padded(4).astype(np.float32)                  # 8 пикселей на клетку
     if H is not None:
         img = _soften(img, H)
+    if blur:                        # мелкий шум снимка не даёт повторно использовать плитки: сглаживаем
+        img = np.asarray(Image.fromarray(img.astype(np.uint8)).filter(ImageFilter.GaussianBlur(blur)), np.float32)
     th, tw = img.shape[0] // 8, img.shape[1] // 8
     big = np.pad(img, ((1, 1), (1, 1), (0, 0)), mode='edge')
     tiles = np.stack([big[y * 8:y * 8 + 10, x * 8:x * 8 + 10] for y in range(th) for x in range(tw)])
@@ -216,8 +218,9 @@ def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1):
     weight[2:8, 2:8] = 1.0
     weight = np.broadcast_to(weight, (10, 10, 3))
     sw = np.sqrt(weight).reshape(-1)
-    rots = np.stack([np.rot90(tiles, k, axes=(1, 2)).reshape(len(tiles), -1) * sw for k in range(4)],
-                    axis=1).astype(np.float32)
+    mean = tiles[:, 1:9, 1:9].mean(axis=(1, 2)) * 14.0         # ступенька яркости заметнее всего остального
+    rots = np.stack([np.concatenate([np.rot90(tiles, k, axes=(1, 2)).reshape(len(tiles), -1) * sw, mean], axis=1)
+                     for k in range(4)], axis=1).astype(np.float32)
     rng = np.random.RandomState(seed)
     if count >= 4096:
         steep = np.zeros((th, tw))
@@ -248,7 +251,7 @@ def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1):
         if len(empty):                                         # пустые образцы - на самые непохожие клетки
             worst = np.argsort(err)[::-1][:len(empty)]
             centers[empty] = chosen[worst]
-    return (centers / sw).reshape(count, 10, 10, 3), which.reshape(th, tw), rot.reshape(th, tw)
+    return (centers[:, :300] / sw).reshape(count, 10, 10, 3), which.reshape(th, tw), rot.reshape(th, tw)
 
 
 def _representatives(rots, sw, count, th, tw, rng, steep):
@@ -276,7 +279,7 @@ def _representatives(rots, sw, count, th, tw, rng, steep):
     taken[main] = True
     worst = [i for i in np.argsort(err)[::-1] if not taken[i]][:count - len(main)]
     centers, which, rot, _e = assign(np.concatenate([main, worst]).astype(int))
-    return (centers / sw).reshape(count, 10, 10, 3), which.reshape(th, tw), rot.reshape(th, tw)
+    return (centers[:, :300] / sw).reshape(count, 10, 10, 3), which.reshape(th, tw), rot.reshape(th, tw)
 
 
 def _seamless(d, grain):
@@ -287,10 +290,10 @@ def _seamless(d, grain):
     return d * w + grain * d.std() * np.sqrt(1 - w * w)
 
 
-def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_ATLAS, strength=1.0):
+def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_ATLAS, strength=1.0, blur=0.0):
     """Пишет n_atlas атласов name000.. в textures.res. -> (сетка плиток [ry][tx] = (текстура, номер, поворот),
     ry = 0 - юг; типы плиток на 64*n_atlas номеров)."""
-    centers, which, rot = quantize(frame, H, count=n_atlas * 64, iterations=12)
+    centers, which, rot = quantize(frame, H, count=n_atlas * 64, iterations=12, blur=blur)
     types = []
     with ResFile(textures_res) as res:
         detail = _detail(res, template)
