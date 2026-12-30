@@ -242,14 +242,22 @@ def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1):
     return (centers / sw).reshape(count, 10, 10, 3), which.reshape(th, tw), rot.reshape(th, tw)
 
 
-def textures(frame, textures_res, template, name, H=None, gain=1.12):
-    """Пишет атласы name000..007 в textures.res. -> (сетка плиток [ry][tx] = (текстура, номер, поворот),
-    ry = 0 - юг; типы плиток на 512 номеров)."""
-    centers, which, rot = quantize(frame, H)
+def _seamless(d, grain):
+    """Фактура образца, плавно переходящая у краёв плитки в мелкое зерно: тогда соседние плитки при любом
+    повороте стыкуются без видимой сетки."""
+    edge = np.minimum(np.arange(64), np.arange(64)[::-1])
+    w = np.clip(np.minimum.outer(edge, edge) / 14.0, 0, 1)[..., None]
+    return d * w + grain * d.std() * np.sqrt(1 - w * w)
+
+
+def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_ATLAS):
+    """Пишет n_atlas атласов name000.. в textures.res. -> (сетка плиток [ry][tx] = (текстура, номер, поворот),
+    ry = 0 - юг; типы плиток на 64*n_atlas номеров)."""
+    centers, which, rot = quantize(frame, H, count=n_atlas * 64, iterations=12)
     types = []
     with ResFile(textures_res) as res:
         detail = _detail(res, template)
-    atlases = [Image.new('RGB', (512, 512)) for _ in range(N_ATLAS)]
+    atlases = [Image.new('RGB', (512, 512)) for _ in range(n_atlas)]
     rng = np.random.RandomState(7)
     for i, c in enumerate(centers):
         cls = _classify(c[1:9, 1:9])
@@ -261,7 +269,8 @@ def textures(frame, textures_res, template, name, H=None, gain=1.12):
         d = detail[look][rng.randint(len(detail[look]))]
         # на тёмных плитках фактура слабее, иначе они превращаются в рябь
         amount *= np.clip(big.mean() / 110.0, 0.45, 1.0)
-        tile = Image.fromarray(np.clip(big + d * amount, 0, 255).astype(np.uint8))
+        grain = rng.standard_normal((64, 64, 1))
+        tile = Image.fromarray(np.clip(big + _seamless(d, grain) * amount, 0, 255).astype(np.uint8))
         tex, idx = divmod(i, 64)
         atlases[tex].paste(tile, ((idx % 8) * 64, (7 - idx // 8) * 64))
     with ResFile(textures_res, 'a') as res:

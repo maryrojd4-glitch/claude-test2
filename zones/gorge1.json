@@ -14,7 +14,7 @@
   "water_level": 6.2,
   "water_depth": 2.6,
   "rock": 11,
-  "max_z": 32,
+  "atlases": 32, "max_z": 32,
   "plateau": {
    "from": 330,
    "to": 90,
