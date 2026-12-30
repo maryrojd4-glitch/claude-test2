@@ -217,6 +217,13 @@ def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1):
     rots = np.stack([np.rot90(tiles, k, axes=(1, 2)).reshape(len(tiles), -1) * sw for k in range(4)],
                     axis=1).astype(np.float32)
     rng = np.random.RandomState(seed)
+    if count >= 4096:
+        steep = np.zeros((th, tw))
+        if H is not None:
+            gy, gx = np.gradient(np.asarray(H, float))
+            g = Image.fromarray(np.hypot(gx, gy)[::-1].astype(np.float32))     # строка 0 = север
+            steep = np.asarray(g.resize((tw, th), Image.BOX))
+        return _representatives(rots, sw, count, th, tw, rng, steep.reshape(-1))
     centers = rots[rng.choice(len(tiles), count, replace=False), 0].copy()
     norm = (rots ** 2).sum(axis=2)
     for _ in range(iterations):
@@ -242,6 +249,34 @@ def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1):
     return (centers / sw).reshape(count, 10, 10, 3), which.reshape(th, tw), rot.reshape(th, tw)
 
 
+def _representatives(rots, sw, count, th, tw, rng, steep):
+    """Когда образцов много, средние (как в k-means) только размывают снимок. Образцами берём настоящие клетки:
+    сначала все пологие (по ним ходят и их видно прямо - там земля совпадает со снимком без квадратов), а остаток
+    образцов отдаём самым плохо подобранным склонам."""
+    n = len(rots)
+    norm = (rots ** 2).sum(axis=2)
+
+    def assign(reps):
+        centers, cn = rots[reps, 0], norm[reps, 0]
+        which, rot, err = np.zeros(n, int), np.zeros(n, int), np.zeros(n)
+        for a in range(0, n, 512):
+            part = rots[a:a + 512]
+            d = norm[a:a + 512, :, None] - 2 * (part.reshape(-1, part.shape[2]) @ centers.T).reshape(len(part), 4, -1) + cn
+            d = d.reshape(len(part), -1)
+            flat = d.argmin(axis=1)
+            rot[a:a + 512], which[a:a + 512] = flat // len(reps), flat % len(reps)
+            err[a:a + 512] = d[np.arange(len(part)), flat]
+        return centers, which, rot, err
+
+    main = np.argsort(steep + rng.rand(n) * 1e-3)[:count * 4 // 5]
+    _c, _w, _r, err = assign(main)
+    taken = np.zeros(n, bool)
+    taken[main] = True
+    worst = [i for i in np.argsort(err)[::-1] if not taken[i]][:count - len(main)]
+    centers, which, rot, _e = assign(np.concatenate([main, worst]).astype(int))
+    return (centers / sw).reshape(count, 10, 10, 3), which.reshape(th, tw), rot.reshape(th, tw)
+
+
 def _seamless(d, grain):
     """Фактура образца, плавно переходящая у краёв плитки в мелкое зерно: тогда соседние плитки при любом
     повороте стыкуются без видимой сетки."""
@@ -250,7 +285,7 @@ def _seamless(d, grain):
     return d * w + grain * d.std() * np.sqrt(1 - w * w)
 
 
-def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_ATLAS):
+def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_ATLAS, strength=1.0):
     """Пишет n_atlas атласов name000.. в textures.res. -> (сетка плиток [ry][tx] = (текстура, номер, поворот),
     ry = 0 - юг; типы плиток на 64*n_atlas номеров)."""
     centers, which, rot = quantize(frame, H, count=n_atlas * 64, iterations=12)
@@ -268,7 +303,7 @@ def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_A
                         'rock': ('rock', 0.9)}[cls]
         d = detail[look][rng.randint(len(detail[look]))]
         # на тёмных плитках фактура слабее, иначе они превращаются в рябь
-        amount *= np.clip(big.mean() / 110.0, 0.45, 1.0)
+        amount *= np.clip(big.mean() / 110.0, 0.45, 1.0) * strength
         grain = rng.standard_normal((64, 64, 1))
         tile = Image.fromarray(np.clip(big + _seamless(d, grain) * amount, 0, 255).astype(np.uint8))
         tex, idx = divmod(i, 64)

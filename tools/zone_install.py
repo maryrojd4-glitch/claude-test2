@@ -81,6 +81,8 @@ def walk_to_map(text):
     e1 = next(i for i, l in enumerate(out) if l.split()[:2] == ['#exit', '1'])
     d = next(i for i in range(e1, len(out)) if out[i].strip() == '#deploy')
     out[d + 1] = '184 101 190 108' + eol
+    v = next(i for i in range(e1, len(out)) if out[i].strip() == '#view')
+    out[v + 1] = '0' + eol                          # камера на север: выход - «вверх» по экрану
     e2 = next(i for i, l in enumerate(out) if l.split()[:2] == ['#exit', '2'])
     out[e2 + 1] = 'gz1g_bz1g 1' + eol
     lines = text.splitlines(keepends=True)
