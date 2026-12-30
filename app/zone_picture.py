@@ -22,6 +22,8 @@ import mpr_parser
 from resfile import ResFile
 
 N_ATLAS = 8
+# Ячейка атласа 64x64 = зеркальная кайма 8 пикселей + видимая в игре середина 48x48 (проверено на zone1000/1001/4000)
+BORDER, CORE = 8, 48
 CLASSES = {'grass': (0, (3, 4, 5, 6, 7)), 'ground': (1, (1,)), 'rock': (4, (48, 49)), 'water': (6, (0,))}
 
 
@@ -171,7 +173,7 @@ def _detail(res, template):
                     w, h, rgba = mmp_parser.parse(f.read()).rgba_mip0()
                 atlas[tex] = Image.frombytes('RGBA', (w, h), rgba).convert('RGB')
             u, v = i % 8, 7 - i // 8
-            patch = atlas[tex].crop((u * 64, v * 64, u * 64 + 64, v * 64 + 64))
+            patch = atlas[tex].crop((u * 64 + BORDER, v * 64 + BORDER, u * 64 + 64 - BORDER, v * 64 + 64 - BORDER))
             blur = patch.filter(ImageFilter.GaussianBlur(6))
             out[name].append(np.asarray(patch, float) - np.asarray(blur, float))
     return out
@@ -280,7 +282,7 @@ def _representatives(rots, sw, count, th, tw, rng, steep):
 def _seamless(d, grain):
     """Фактура образца, плавно переходящая у краёв плитки в мелкое зерно: тогда соседние плитки при любом
     повороте стыкуются без видимой сетки."""
-    edge = np.minimum(np.arange(64), np.arange(64)[::-1])
+    edge = np.minimum(np.arange(CORE), np.arange(CORE)[::-1])
     w = np.clip(np.minimum.outer(edge, edge) / 14.0, 0, 1)[..., None]
     return d * w + grain * d.std() * np.sqrt(1 - w * w)
 
@@ -297,15 +299,17 @@ def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_A
     for i, c in enumerate(centers):
         cls = _classify(c[1:9, 1:9])
         types.append(CLASSES[cls][0])
-        big = Image.fromarray(np.clip(c * gain, 0, 255).astype(np.uint8)).resize((80, 80), Image.BICUBIC)
-        big = np.asarray(big.crop((8, 8, 72, 72)), float)
+        big = Image.fromarray(np.clip(c * gain, 0, 255).astype(np.uint8)).resize((CORE * 10 // 8, CORE * 10 // 8),
+                                                                                  Image.BICUBIC)
+        big = np.asarray(big.crop((CORE // 8, CORE // 8, CORE // 8 + CORE, CORE // 8 + CORE)), float)
         look, amount = {'water': ('water', 0.35), 'grass': ('grass', 0.9), 'ground': ('rock', 0.55),
                         'rock': ('rock', 0.9)}[cls]
         d = detail[look][rng.randint(len(detail[look]))]
         # на тёмных плитках фактура слабее, иначе они превращаются в рябь
         amount *= np.clip(big.mean() / 110.0, 0.45, 1.0) * strength
-        grain = rng.standard_normal((64, 64, 1))
-        tile = Image.fromarray(np.clip(big + _seamless(d, grain) * amount, 0, 255).astype(np.uint8))
+        grain = rng.standard_normal((CORE, CORE, 1))
+        core = np.clip(big + _seamless(d, grain) * amount, 0, 255).astype(np.uint8)
+        tile = Image.fromarray(np.pad(core, ((BORDER, BORDER), (BORDER, BORDER), (0, 0)), mode='symmetric'))
         tex, idx = divmod(i, 64)
         atlases[tex].paste(tile, ((idx % 8) * 64, (7 - idx // 8) * 64))
     with ResFile(textures_res, 'a') as res:

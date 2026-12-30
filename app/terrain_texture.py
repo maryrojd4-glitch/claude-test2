@@ -13,6 +13,7 @@ Confirmed naming/layout from the open-evil-islands engine source
       texture   -> which source file (0..n_texture-1)
       index     -> which of the 64 sub-tiles (col = index % 8, row = 7 - index // 8)
       rotation  -> 0..3, rotate the sub-tile 90*rotation degrees
+  Each 64x64 cell carries an 8 px mirrored gutter; the game shows only the inner 48x48.
 """
 from PIL import Image
 
@@ -47,7 +48,8 @@ def bake_sector(sources, mpr, key, tile_px=None):
             sub_h = src.height // 8
             u = tile.index % 8
             v = 7 - (tile.index // 8)
-            patch = src.crop((u * sub_w, v * sub_h, (u + 1) * sub_w, (v + 1) * sub_h))
+            bx, by = sub_w // 8, sub_h // 8          # зеркальная кайма ячейки (8 из 64 пикселей): игра её не показывает
+            patch = src.crop((u * sub_w + bx, v * sub_h + by, (u + 1) * sub_w - bx, (v + 1) * sub_h - by))
             if patch.size != (tile_px, tile_px):
                 patch = patch.resize((tile_px, tile_px), Image.BILINEAR)
             if tile.rotation:
