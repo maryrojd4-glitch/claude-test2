@@ -2,13 +2,15 @@
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
                                QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 import briefing_zone
 import new_object
 import new_quest
 import zone_catalog as C
+import zone_gen
+import zone_world
 
 
 class CatalogDialog(QDialog):
@@ -48,6 +50,9 @@ class CatalogDialog(QDialog):
         lay.addLayout(form)
         save = QPushButton('Записать выбранную зону в map.txt (texts.res)'); save.clicked.connect(self._save)
         lay.addWidget(save)
+        link = QPushButton('Подключить свою зону к карте из описания (zones/*.json)…')
+        link.clicked.connect(self._connect_zone)
+        lay.addWidget(link)
         self.status = QLabel(''); self.status.setWordWrap(True); lay.addWidget(self.status)
         note = QLabel(
             'Подземелья оригинала — 9 зон (gz5g, gz10g, gz14k, gz16h, gz20g и брифинги bz7g, bz11k, bz14h, bz18h): '
@@ -111,6 +116,18 @@ class CatalogDialog(QDialog):
         if p:
             for sb, v in zip(self.pos, p.split()):
                 sb.setValue(float(v))
+
+    def _connect_zone(self):
+        path, _f = QFileDialog.getOpenFileName(self, 'Описание зоны', '', 'Описание зоны (*.json)')
+        if not path:
+            return
+        try:
+            done = zone_world.connect(str(self.texts.parent.parent), zone_gen.load_spec(path), str(Path(path).parent))
+        except Exception as ex:
+            self.status.setText('Ошибка: %s' % ex); return
+        self.text = briefing_zone._text_of(str(self.texts), 'map.txt')
+        self._fill()
+        self.status.setText('Записано: ' + '; '.join(done))
 
     def _save(self):
         z = self.zone()

@@ -1,6 +1,8 @@
 """Ставит сгенерированную зону в КОПИЮ игры.
 
-  python zone_install.py <папка игры> <описание.json> [--test-start]
+  python zone_install.py <папка игры> <описание.json> [--world] [--test-map | --test-start]
+
+--world: подключить зону к глобальной карте (раздел "world" описания).
 
 --test-start: только для проверки — старт «Новой игры» (зона gz1g) перенаправляется на новую зону.
 Оригиналы textures.res и texts.res сохраняются рядом как .bak."""
@@ -16,6 +18,7 @@ import mpr_parser
 import safesave
 import zone_gen
 import zone_picture
+import zone_world
 from resfile import ResFile
 
 
@@ -70,6 +73,20 @@ def redirect_start(text, spec):
     return ''.join(lines[:start] + out + lines[end:])
 
 
+def walk_to_map(text):
+    """Только для проверки: в gz1g герой появляется рядом с выходом, а выход ведёт сразу на глобальную карту."""
+    start, end, blk = briefing_zone.split_zone_block(text, 'gz1g')
+    out = list(blk)
+    eol = '\r\n' if out[0].endswith('\r\n') else '\n'
+    e1 = next(i for i, l in enumerate(out) if l.split()[:2] == ['#exit', '1'])
+    d = next(i for i in range(e1, len(out)) if out[i].strip() == '#deploy')
+    out[d + 1] = '184 101 190 108' + eol
+    e2 = next(i for i, l in enumerate(out) if l.split()[:2] == ['#exit', '2'])
+    out[e2 + 1] = 'gz1g_bz1g 1' + eol
+    lines = text.splitlines(keepends=True)
+    return ''.join(lines[:start] + out + lines[end:])
+
+
 def add_minimap(game_res, maps, name, spec=None, base_dir='.'):
     tex = os.path.join(game_res, 'textures.res')
     if spec and spec.get('picture'):
@@ -84,7 +101,7 @@ def add_minimap(game_res, maps, name, spec=None, base_dir='.'):
             f.write(data)
 
 
-def main(game, spec_path, test_start, spawn=''):
+def main(game, spec_path, test_start, spawn='', world=False, test_map=False):
     spec = zone_gen.load_spec(spec_path)
     sub = {n.lower(): os.path.join(game, n) for n in os.listdir(game)}
     maps, res = sub['maps'], sub['res']
@@ -93,6 +110,7 @@ def main(game, spec_path, test_start, spawn=''):
     if 'deploy' not in spec and 'picture' not in spec:
         cx, cy = spec['size'][0] * 16, spec['size'][1] * 16
         spec['deploy'] = [cx - 4, cy - 4, cx + 4, cy + 4]
+    original = spec
     report = zone_gen.generate(spec, game, base_dir)
     add_minimap(res, maps, spec['name'], spec, base_dir)
     if spec.get('picture'):                      # в map.txt идут уже мировые координаты
@@ -106,6 +124,11 @@ def main(game, spec_path, test_start, spawn=''):
             if spec.get('exits'):
                 spec['exits'] = [dict(spec['exits'][0], deploy=spec['deploy'])] + spec['exits'][1:]
         write_res_text(texts, 'map.txt', redirect_start(read_map_txt(texts), spec))
+    if world:
+        for line in zone_world.connect(game, original, base_dir):
+            print(line)
+    if test_map:                                   # проверка: «Новая игра» - у выхода из Развалин на глобальную карту
+        write_res_text(texts, 'map.txt', walk_to_map(read_map_txt(texts)))
     print('ZONE', spec['name'], json.dumps(report))
     if report.get('exit_reachable') is False:
         raise SystemExit('выход недостижим из точки появления')
@@ -113,4 +136,5 @@ def main(game, spec_path, test_start, spawn=''):
 
 if __name__ == '__main__':
     main(sys.argv[1], sys.argv[2], '--test-start' in sys.argv,
-         next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--spawn=')), ''))
+         next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--spawn=')), ''),
+         '--world' in sys.argv, '--test-map' in sys.argv)
