@@ -11,7 +11,9 @@ sleep 4; shot e_map2
 f="$(dirname "$0")/roundtrip.clicks"
 if [ -s "$f" ]; then
   n=0
-  while read -r x y t; do n=$((n+1)); click $x $y; sleep $t; shot "k_${n}_${x}_$y"; alive; done < "$f"
+  while read -r a x y t; do n=$((n+1))
+    if [ "$a" = c ]; then click $x $y; else xdotool mousemove $x $y; sleep 0.3; xdotool mousemove_relative 2 2; fi
+    sleep $t; shot "k_$(printf %02d $n)_${a}_${x}_$y"; alive; done < "$f"
 else
   for y in 150 200 250 300 350; do for x in 200 280 360 440 520; do
     xdotool mousemove $x $y; sleep 0.3; xdotool mousemove_relative 2 2; sleep 0.8; shot "h_${x}_$y"; done; done
