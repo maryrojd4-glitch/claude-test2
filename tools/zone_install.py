@@ -80,15 +80,15 @@ def redirect_start(text, spec):
 
 
 def peaceful(mob_path):
-    """Только для проверки проходов: убирает из копии соседней локации существ, убивающих начального героя."""
+    """Только для проверки проходов: убирает из копии соседней локации существ, всех существ (они убивают начального героя)."""
     with open(mob_path, 'rb') as f:
         fields = mob_parser.parse_chunks(f.read())
     sec = mob_scene._find_objsection(fields)
-    gone = [c for c in sec.children if c.name == 'ID_UNIT' and b'unmo' in mob_parser.write_chunks([c])]
+    gone = [c for c in sec.children if c.name == 'ID_UNIT']
     sec.children = [c for c in sec.children if c not in gone]
     with open(mob_path, 'wb') as f:
         f.write(mob_parser.write_chunks(fields))
-    print('TEST ONLY: removed', len(gone), 'monsters from', os.path.basename(mob_path))
+    print('TEST ONLY: removed', len(gone), 'units from', os.path.basename(mob_path))
 
 
 def walk_to_map(text):
