@@ -19,6 +19,8 @@ import safesave
 import zone_gen
 import zone_picture
 import zone_world
+import mob_parser
+import mob_scene
 from resfile import ResFile
 
 
@@ -77,6 +79,18 @@ def redirect_start(text, spec):
     return ''.join(lines[:start] + out + lines[end:])
 
 
+def peaceful(mob_path):
+    """Только для проверки проходов: убирает из копии соседней локации существ, убивающих начального героя."""
+    with open(mob_path, 'rb') as f:
+        fields = mob_parser.parse_chunks(f.read())
+    sec = mob_scene._find_objsection(fields)
+    gone = [c for c in sec.children if c.name == 'ID_UNIT' and b'unmo' in mob_parser.write_chunks([c])]
+    sec.children = [c for c in sec.children if c not in gone]
+    with open(mob_path, 'wb') as f:
+        f.write(mob_parser.write_chunks(fields))
+    print('TEST ONLY: removed', len(gone), 'monsters from', os.path.basename(mob_path))
+
+
 def walk_to_map(text):
     """Только для проверки: в gz1g герой появляется рядом с выходом, а выход ведёт сразу на глобальную карту."""
     start, end, blk = briefing_zone.split_zone_block(text, 'gz1g')
@@ -133,6 +147,8 @@ def main(game, spec_path, test_start, spawn='', world=False, test_map=False):
     if world:
         for line in zone_world.connect(game, original, base_dir):
             print(line)
+    if '--test-peaceful' in sys.argv:
+        peaceful(os.path.join(game, 'Maps', 'zone4.mob'))
     if test_map:                                   # проверка: «Новая игра» - у выхода из Развалин на глобальную карту
         write_res_text(texts, 'map.txt', walk_to_map(read_map_txt(texts)))
     print('ZONE', spec['name'], json.dumps(report))
