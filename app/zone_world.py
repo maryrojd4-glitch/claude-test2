@@ -6,11 +6,13 @@
             "exits": [ {"edge": "<существующая дорога>", "edge_exit": N},
                        {"edge": "<новая дорога>", "position": [...], "to": "<зона>", "to_exit": M,
                         "remove": [..], "deploy": [..]} ]}
-Выходы перечислены в том же порядке, что и spec["exits"]. Во втором виде в зону <to> добавляется выход M с этими
+  "region": {"center": [x,y], "radius": r} - участок на острове (см. globe_region), {"none": true} - выход
+в никуда. Выходы перечислены в том же порядке, что и spec["exits"]. Во втором виде в зону <to> добавляется выход M с этими
 прямоугольниками (в мировых координатах той зоны)."""
 import os
 
 import briefing_zone
+import globe_region
 import new_object
 import zone_picture
 
@@ -63,6 +65,9 @@ def build_map_txt(text, spec, rects):
     zone += ['#position', pos(world['position'])]
     roads = []                                   # новые дороги
     for n, (link, (remove, deploy)) in enumerate(zip(world['exits'], rects), 1):
+        if link.get('none'):                     # выход пока никуда не ведёт: только точка появления
+            zone += ['', '#exit %d' % n, 'none 0', '#deploy', _rect(deploy), '#view', '%g' % spec.get('view', 0)]
+            continue
         edge = link['edge']
         if 'to' not in link:                     # добавляем направление на существующую дорогу
             num = int(link['edge_exit'])
@@ -84,7 +89,8 @@ def build_map_txt(text, spec, rects):
         zone += ['', '#exit %d' % n, '%s %d' % (edge, num), '#deploy', _rect(deploy), '#remove', _rect(remove),
                  '#view', '%g' % spec.get('view', 0)]
     # новые блоки - сразу после первой дороги из описания
-    end = briefing_zone.split_zone_block(text, world['exits'][0]['edge'])[1]
+    anchor = next(e.get('to') or e['edge'] for e in world['exits'] if not e.get('none'))
+    end = briefing_zone.split_zone_block(text, anchor)[1]
     lines = text.splitlines(keepends=True)
     block = [SEPARATOR, '', '## %s' % name] + zone + [''] + roads
     return ''.join(lines[:end] + [l + eol for l in block] + lines[end:])
@@ -104,8 +110,15 @@ def connect(game, spec, base_dir='.'):
     if spec.get('picture'):
         s = zone_picture.convert(spec, zone_picture.Frame(spec, base_dir))
     new = build_map_txt(old, s, [(e['remove'], e['deploy']) for e in s['exits']])
+    done = []
+    if world.get('region'):                      # свой участок на острове глобальной карты
+        g = world['region']
+        name_fig, _mid = globe_region.add_region(os.path.join(low['res'], 'figures.res'), g['center'], g['radius'])
+        if name_fig != world.get('figure'):
+            raise WorldError('"figure" должен быть %s' % name_fig)
+        done.append('Res/figures.res: участок %s на глобальной карте' % name_fig)
     title = '%s\r\n%s\r\n' % (world['title'], world.get('description', ''))
     new_object._rewrite_res(texts, texts, {'map.txt': new.encode('cp1251'), 'zone %s' % name: title.encode('cp1251')})
     if briefing_zone._text_of(texts, 'map.txt') != new:
         raise WorldError('проверка записи map.txt не прошла')
-    return ['Res/texts.res: map.txt (зона %s и дороги), «zone %s»' % (name, name)]
+    return done + ['Res/texts.res: map.txt (зона %s и дороги), «zone %s»' % (name, name)]

@@ -61,9 +61,13 @@ def redirect_start(text, spec):
             out[d] = rect(e['deploy'])
             if n == 1:
                 v = after('#view', i)
-                out[v + 1:v + 1] = ['#remove' + eol, rect(e['remove'])]
-            else:
+                if e.get('remove'):
+                    out[v + 1:v + 1] = ['#remove' + eol, rect(e['remove'])]
+            elif e.get('remove'):
                 out[after('#remove', i)] = rect(e['remove'])
+            else:                                  # выход «никуда»: прямоугольника перехода нет
+                r = after('#remove', i)
+                del out[r - 1:r + 1]
     ex = spec.get('exit')
     if ex:
         e2 = next(i for i, l in enumerate(out) if l.split()[:2] == ['#exit', '2'])

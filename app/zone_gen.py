@@ -359,10 +359,10 @@ def generate(spec, game, base_dir='.'):
         if report['edge_margin'] < EDGE_MARGIN:
             report['warning'] = 'долина ближе %d к краю карты: увеличьте size' % EDGE_MARGIN
     if _exits(spec) and spec.get('deploy'):
-        each = [reachability(mob, spec['deploy'], e['remove']) for e in _exits(spec)]
+        each = [reachability(mob, spec['deploy'], e.get('remove') or e['deploy']) for e in _exits(spec)]
         report['exit_reachable'] = all(each)
         report['exits'] = each
-        report['rects'] = {'deploy': spec['deploy'], 'exits': [[e['remove'], e['deploy']] for e in _exits(spec)]}
+        report['rects'] = {'deploy': spec['deploy'], 'exits': [[e.get('remove'), e['deploy']] for e in _exits(spec)]}
     return report
 
 

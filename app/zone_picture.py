@@ -55,7 +55,8 @@ def convert(spec, frame):
     """Выходы, старт, лес и камни из пикселей в мировые координаты (для общих шагов zone_gen)."""
     s = dict(spec)
     s['deploy'] = frame.rect(spec['exits'][0]['deploy'])
-    s['exits'] = [dict(e, remove=frame.rect(e['remove']), deploy=frame.rect(e['deploy'])) for e in spec['exits']]
+    s['exits'] = [dict(e, remove=frame.rect(e['remove']) if e.get('remove') else None,
+                    deploy=frame.rect(e['deploy'])) for e in spec['exits']]
     for key in ('forests', 'scatter'):
         s[key] = [dict(g, at=frame.pt(g['at']), r=g['r'] * frame.scale) for g in spec.get(key, [])]
     s['objects'] = [dict(o, at=frame.pt(o['at'])) for o in spec.get('objects', [])]
