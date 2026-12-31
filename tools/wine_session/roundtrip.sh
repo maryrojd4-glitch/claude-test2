@@ -14,13 +14,15 @@ while read -r a x y t; do n=$((n+1))
   sleep $t; shot "k_$(printf %02d $n)_${a}_${x}_$y"; alive
 done <<'STEPS'
 m 420 240 3
-c 420 240 30
-c 400 450 7
+c 420 240 8
+c 200 560 40
+c 400 560 2
 c 400 450 7
 c 400 450 7
 c 400 450 7
 c 298 374 20
 m 455 240 3
-c 455 240 30
+c 455 240 8
+c 200 560 40
 STEPS
 stop_all
