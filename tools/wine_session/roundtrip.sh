@@ -13,17 +13,14 @@ while read -r a x y t; do n=$((n+1))
   if [ "$a" = c ]; then click $x $y; else xdotool mousemove $x $y; sleep 0.3; xdotool mousemove_relative 2 2; fi
   sleep $t; shot "k_$(printf %02d $n)_${a}_${x}_$y"; alive
 done <<'STEPS'
-m 448 232 2
-m 455 240 2
-m 440 222 2
-c 362 210 25
-c 400 440 6
-c 400 440 6
-c 400 440 6
-c 298 374 18
-m 448 232 2
-m 455 240 2
-m 440 222 2
-m 420 240 2
+m 420 240 3
+c 420 240 30
+c 400 450 7
+c 400 450 7
+c 400 450 7
+c 400 450 7
+c 298 374 20
+m 455 240 3
+c 455 240 30
 STEPS
 stop_all
