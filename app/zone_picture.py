@@ -215,13 +215,17 @@ def _soften(img, H):
     return img * (1 - 0.8 * k) + soft * 0.8 * k
 
 
-def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1, blur=0.0, cliff=None):
+def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1, blur=0.0, cliff=None, rock=None):
     """Клетки 2x2 единицы -> count образцов с учётом поворотов. -> (образцы (n,10,10,3), номер, поворот) по клеткам;
     ряд 0 = север. Игра показывает плитку повернутой по часовой на rot*90, поэтому клетка ищется как rot90(клетка, rot).
     Клетка берётся с полем в 1 пиксель (чтобы увеличенные плитки стыковались без швов), края клетки весят больше."""
     img = frame.padded(4).astype(np.float32)                  # 8 пикселей на клетку
     if H is not None:
         img = _soften(img, H)
+    if cliff is not None and rock is not None:      # у подножия стен пол плавно темнеет к цвету скалы - без «лесенки»
+        k = Image.fromarray((cliff[::-1] * 255).astype(np.uint8)).resize((img.shape[1], img.shape[0]), Image.BILINEAR)
+        k = np.asarray(k.filter(ImageFilter.GaussianBlur(6)), np.float32)[..., None] / 255.0
+        img = img + (rock - img) * np.clip(k * 1.7, 0, 0.9)
     if blur:                        # мелкий шум снимка не даёт повторно использовать плитки: сглаживаем
         img = np.asarray(Image.fromarray(img.astype(np.uint8)).filter(ImageFilter.GaussianBlur(blur)), np.float32)
     th, tw = img.shape[0] // 8, img.shape[1] // 8
@@ -352,7 +356,12 @@ def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_A
     ry = 0 - юг; типы плиток на 64*n_atlas номеров)."""
     cliff = cliff_cells(H, shore) if cliffs and H is not None else None
     count = n_atlas * 64 - (CLIFF_TILES if cliff is not None else 0)
-    centers, which, rot = quantize(frame, H, count=count, iterations=12, blur=blur, cliff=cliff)
+    stone = None                                     # общий цвет скальных плиток (до gain)
+    if cliff is not None:
+        wall = np.asarray(Image.fromarray((cliff[::-1] * 255).astype(np.uint8))
+                          .resize((frame.w * 2, frame.h * 2), Image.NEAREST)) > 127
+        stone = (frame.padded(2)[wall].mean(axis=0) if wall.any() else np.array([80.0, 78, 70])).astype(np.float32) * 1.1
+    centers, which, rot = quantize(frame, H, count=count, iterations=12, blur=blur, cliff=cliff, rock=stone)
     types = []
     with ResFile(textures_res) as res:
         detail = _detail(res, template)
@@ -375,9 +384,7 @@ def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_A
         tex, idx = divmod(i, 64)
         atlases[tex].paste(tile, ((idx % 8) * 64, (7 - idx // 8) * 64))
     if cliff is not None:
-        wall = np.asarray(Image.fromarray((cliff[::-1] * 255).astype(np.uint8))
-                          .resize((frame.w * 2, frame.h * 2), Image.NEAREST)) > 127
-        colour = frame.padded(2)[wall].mean(axis=0) * gain if wall.any() else np.array([90.0, 88, 80])
+        colour = stone * gain
         for i, core in enumerate(cliff_cores(colour, detail['rock']), count):
             tile = Image.fromarray(np.pad(core, ((BORDER, BORDER), (BORDER, BORDER), (0, 0)), mode='symmetric'))
             tex, idx = divmod(i, 64)
