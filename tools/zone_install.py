@@ -91,6 +91,17 @@ def peaceful(mob_path):
     print('TEST ONLY: removed', len(gone), 'units from', os.path.basename(mob_path))
 
 
+def move_deploy(text, zone, num, rect):
+    """Только для проверки: переносит точку появления у выхода num зоны."""
+    start, end, blk = briefing_zone.split_zone_block(text, zone)
+    out = list(blk)
+    head = next(i for i, l in enumerate(out) if l.split()[:2] == ['#exit', num])
+    d = next(i for i in range(head, len(out)) if out[i].strip() == '#deploy')
+    out[d + 1] = ' '.join('%g' % v for v in rect) + ('\r\n' if out[d + 1].endswith('\r\n') else '\n')
+    lines = text.splitlines(keepends=True)
+    return ''.join(lines[:start] + out + lines[end:])
+
+
 def walk_to_map(text):
     """Только для проверки: в gz1g герой появляется рядом с выходом, а выход ведёт сразу на глобальную карту."""
     start, end, blk = briefing_zone.split_zone_block(text, 'gz1g')
@@ -141,7 +152,7 @@ def main(game, spec_path, test_start, spawn='', world=False, test_map=False):
         spec = dict(spec, deploy=r['deploy'], exits=[dict(e, remove=a, deploy=d)
                     for e, (a, d) in zip(spec['exits'], r['exits'])])
     if test_start:
-        if spawn:                                  # проверка: поставить Зака в другую точку (зона та же)
+        if spawn and ':' not in spawn:             # проверка: поставить Зака в другую точку (зона та же)
             x, y = (float(v) for v in spawn.split(','))
             spec = dict(spec, deploy=[x - 3, y - 3, x + 3, y + 3])
             if spec.get('exits'):
@@ -150,6 +161,10 @@ def main(game, spec_path, test_start, spawn='', world=False, test_map=False):
     if world:
         for line in zone_world.connect(game, original, base_dir):
             print(line)
+    if test_start and ':' in spawn:                # проверка: "зона:выход:x,y" - куда прибывать через этот выход
+        zone, num, xy = spawn.split(':')
+        x, y = (float(v) for v in xy.split(','))
+        write_res_text(texts, 'map.txt', move_deploy(read_map_txt(texts), zone, num, [x - 2, y - 2, x + 2, y + 2]))
     if '--test-peaceful' in sys.argv:
         peaceful(os.path.join(game, 'Maps', 'zone4.mob'))
     if test_map:                                   # проверка: «Новая игра» - у выхода из Развалин на глобальную карту
