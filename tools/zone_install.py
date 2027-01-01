@@ -127,6 +127,9 @@ def main(game, spec_path, test_start, spawn='', world=False, test_map=False):
     maps, res = sub['maps'], sub['res']
     texts = os.path.join(res, 'texts.res')
     base_dir = os.path.dirname(os.path.abspath(spec_path))
+    prev = spec.get('after')                     # зона продолжает другую свою зону - сначала ставим её
+    if prev and not os.path.isfile(os.path.join(maps, zone_gen.load_spec(os.path.join(base_dir, prev + '.json'))['name'] + '.mpr')):
+        main(game, os.path.join(base_dir, prev + '.json'), False, world=True)
     if 'deploy' not in spec and 'picture' not in spec:
         cx, cy = spec['size'][0] * 16, spec['size'][1] * 16
         spec['deploy'] = [cx - 4, cy - 4, cx + 4, cy + 4]

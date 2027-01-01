@@ -43,6 +43,18 @@ def test_second_run_is_refused():
     raise AssertionError('повторная запись не отклонена')
 
 
+def test_next_zone_opens_the_dead_end():
+    t = zone_world.build_map_txt(MAP, SPEC, RECTS)
+    nxt = {'name': 'zone23', 'size': [12, 10], 'world': {'id': 'gz23g', 'title': 'y', 'position': [0, 0, 0], 'exits': [
+        {'edge': 'gz22g_gz23g', 'position': [1, 1, 1], 'to': 'gz22g', 'to_exit': 2,
+         'deploy': [1, 2, 3, 4], 'remove': [5, 6, 7, 8]}]}}
+    t = zone_world.build_map_txt(t, nxt, [([0, 0, 1, 1], [2, 2, 3, 3])])
+    z = _words(t, 'gz22g')
+    east = z[z.index('#exit 2'):]
+    assert east[1] == 'gz22g_gz23g 2' and '#remove' in east and z.count('#exit 2') == 1
+    assert z[z.index('#exit 1') + 1] == 'gz4g_gz22g 1'
+
+
 def test_link_entry():
     lnk = struct.pack('<I', 1) + struct.pack('<I', 5) + b'down\0' + struct.pack('<I', 0)
     out = globe_region.add_link(lnk, '11', 'down')

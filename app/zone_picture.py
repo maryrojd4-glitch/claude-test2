@@ -58,7 +58,8 @@ def convert(spec, frame):
     s['exits'] = [dict(e, remove=frame.rect(e['remove']) if e.get('remove') else None,
                     deploy=frame.rect(e['deploy'])) for e in spec['exits']]
     for key in ('forests', 'scatter'):
-        s[key] = [dict(g, at=frame.pt(g['at']), r=g['r'] * frame.scale) for g in spec.get(key, [])]
+        s[key] = [dict(g, area=[frame.pt(q) for q in g['area']]) if 'area' in g else
+                  dict(g, at=frame.pt(g['at']), r=g['r'] * frame.scale) if 'at' in g else g for g in spec.get(key, [])]
     s['objects'] = [dict(o, at=frame.pt(o['at'])) for o in spec.get('objects', [])]
     return s
 
@@ -157,8 +158,14 @@ def landscape(spec, frame):
     H = np.where(~water, np.maximum(H, level + 0.25), H)
     H = np.where(water, level - 0.35 - (depth - 0.35) * _smooth((inner - 1) / 3.0), H)
     W = np.where(_distance(water) <= 1.5, level, np.nan)
+    for o in spec.get('fords', []):                            # брод: мелко, пешком пройти можно
+        c, r = frame.pt(o['at']), o['r'] * frame.scale
+        H = np.where(water & (np.hypot(X - c[0], Y - c[1]) <= r), level - 0.3, H)
     H = np.clip(H, 0.3, p.get('max_z', 32.0) - 0.5)
-    return H, W, walk & ~water
+    free = walk & ~water                                       # где не ставить деревья и камни
+    if p.get('trees_on_open'):                                 # лес растёт и на площадках: свободны только тропы
+        free = _world_masks(dict(spec, open=[]), frame)[0] & ~water
+    return H, W, free
 
 
 def _detail(res, template):

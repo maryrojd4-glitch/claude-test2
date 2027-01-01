@@ -28,7 +28,13 @@ jobs:
           python3 tools/zone_install.py "$G" "zones/$ZONE.json" $MODE
           python3 tools/make_strip_plain.py "$G/Res/textures.res" /tmp/textures.res   # ровный фон нижней полосы, как в прошлых сборках
           mkdir -p out/Maps out/Res
-          cp "$G"/Maps/$NAME.mpr "$G"/Maps/$NAME.mob "$G"/Maps/$NAME-lmp.mob out/Maps/
+          # зона может продолжать другую свою зону ("after") - в архив идут обе
+          Z="$ZONE"
+          while [ -n "$Z" ]; do
+            N=$(python3 -c "import json,sys;print(json.load(open('zones/'+sys.argv[1]+'.json',encoding='utf-8'))['name'])" "$Z")
+            cp "$G"/Maps/$N.mpr "$G"/Maps/$N.mob "$G"/Maps/$N-lmp.mob out/Maps/
+            Z=$(python3 -c "import json,sys;print(json.load(open('zones/'+sys.argv[1]+'.json',encoding='utf-8')).get('after',''))" "$Z")
+          done
           cp /tmp/textures.res out/Res/textures.res
           cp "$G/Res/texts.res" out/Res/texts.res
           if [ -n "$W" ]; then cp "$G/Res/figures.res" out/Res/figures.res; fi

@@ -47,6 +47,17 @@ def _exit_numbers(text, zone):
     return {int(w[1]) for w in (l.split() for l in found[2]) if len(w) > 1 and w[0] == '#exit' and w[1].isdigit()}
 
 
+def _open_exit(text, zone, num, new_lines, eol):
+    """Заменяет выход «none 0» зоны на переход; занятый выход не трогает."""
+    start, end, _ = briefing_zone.split_zone_block(text, zone)
+    lines = text.splitlines(keepends=True)
+    head = next(i for i in range(start, end) if lines[i].split()[:2] == ['#exit', str(num)])
+    if lines[head + 1].split()[:1] != ['none']:
+        raise WorldError('у зоны %s уже есть выход %d' % (zone, num))
+    stop = next((i for i in range(head + 1, end) if lines[i].startswith('#exit') or lines[i].startswith('###')), end)
+    return ''.join(lines[:head] + [l + eol for l in new_lines] + [eol] + lines[stop:])
+
+
 def build_map_txt(text, spec, rects):
     """-> новый текст map.txt. rects = [(remove, deploy)] выходов новой зоны в мировых координатах."""
     name, world = spec['name'], spec['world']
@@ -79,11 +90,12 @@ def build_map_txt(text, spec, rects):
             num, to, m = 1, link['to'], int(link['to_exit'])
             if briefing_zone.split_zone_block(text, edge):
                 raise WorldError('дорога %s уже есть' % edge)
-            if m in _exit_numbers(text, to):
-                raise WorldError('у зоны %s уже есть выход %d' % (to, m))
-            text = _append_to_block(text, to, ['## To %s' % zid, '#exit %d' % m, '%s 2' % edge,
-                                               '#deploy', _rect(link['deploy']), '#remove', _rect(link['remove']),
-                                               '#view', '%g' % link.get('view', 0)], eol)
+            new = ['## To %s' % zid, '#exit %d' % m, '%s 2' % edge, '#deploy', _rect(link['deploy']),
+                   '#remove', _rect(link['remove']), '#view', '%g' % link.get('view', 0)]
+            if m in _exit_numbers(text, to):        # выход «никуда» у своей же зоны превращается в переход
+                text = _open_exit(text, to, m, new, eol)
+            else:
+                text = _append_to_block(text, to, new, eol)
             roads += [SEPARATOR, '', '## WAY %s - %s' % (zid, to), '#zone %s %s edge' % (edge, island),
                       '#position', pos(link['position']), '', '#exit 1', '%s %d' % (zid, n), '',
                       '#exit 2', '%s %d' % (to, m), '']

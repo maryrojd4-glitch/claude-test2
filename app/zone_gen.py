@@ -216,7 +216,8 @@ def _free(spec, H, W, path, x, y, margin=2.0):
     ix, iy = int(round(x)), int(round(y))
     if not (3 <= ix < w - 3 and 3 <= iy < h - 3):
         return False
-    if path[iy - 1:iy + 2, ix - 1:ix + 2].any():
+    c = max(1, int(margin) - 1)
+    if path[max(0, iy - c):iy + c + 1, max(0, ix - c):ix + c + 1].any():
         return False
     water = W[iy, ix]
     if np.isfinite(water) and H[iy, ix] < water + 0.15:
@@ -231,6 +232,25 @@ def _free(spec, H, W, path, x, y, margin=2.0):
     return True
 
 
+def cliff_feet(H, rise=2.5, reach=4):
+    """Клетки у подножия скал: рядом (reach) стена выше на rise и больше, а сама клетка пологая."""
+    top = H.copy()
+    for dy in range(-reach, reach + 1):
+        for dx in range(-reach, reach + 1):
+            top = np.maximum(top, np.roll(np.roll(H, dy, 0), dx, 1))
+    gy, gx = np.gradient(H)
+    ys, xs = np.nonzero((top - H > rise) & (np.hypot(gx, gy) < 1.2))
+    return list(zip(xs.tolist(), ys.tolist()))
+
+
+def _inside(x, y, poly):
+    hit = False
+    for (ax, ay), (bx, by) in zip(poly, poly[1:] + poly[:1]):
+        if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
+            hit = not hit
+    return hit
+
+
 def plan_objects(spec, H, W, path):
     """[(модель, x, y, поворот)] — одиночные объекты из spec и рассыпанные группы."""
     rng = random.Random(spec.get('seed', 1) + 7)
@@ -239,12 +259,25 @@ def plan_objects(spec, H, W, path):
     for group in spec.get('forests', []) + spec.get('scatter', []):
         models = group.get('kinds') or group.get('models') or [group['model']]
         spacing = group.get('spacing', 3.5)
+        area = group.get('area')            # многоугольник вместо круга
+        feet = cliff_feet(H) if group.get('foot') else None      # камни у подножия скал
         placed = tries = 0
         while placed < group['count'] and tries < group['count'] * 40:
             tries += 1
-            a, r = rng.random() * 6.2832, math.sqrt(rng.random()) * group['r']
-            x, y = group['at'][0] + r * math.cos(a), group['at'][1] + r * math.sin(a)
-            if not _free(spec, H, W, path, x, y):
+            if feet is not None:
+                if not feet:
+                    break
+                x, y = feet[rng.randrange(len(feet))]
+                x, y = x + rng.random() - 0.5, y + rng.random() - 0.5
+            elif area:
+                xs, ys = [p[0] for p in area], [p[1] for p in area]
+                x, y = rng.uniform(min(xs), max(xs)), rng.uniform(min(ys), max(ys))
+                if not _inside(x, y, area):
+                    continue
+            else:
+                a, r = rng.random() * 6.2832, math.sqrt(rng.random()) * group['r']
+                x, y = group['at'][0] + r * math.cos(a), group['at'][1] + r * math.sin(a)
+            if not _free(spec, H, W, path, x, y, group.get('clear', 2.0)):
                 continue
             if any((x - px) ** 2 + (y - py) ** 2 < spacing ** 2 for px, py in taken):
                 continue
