@@ -17,8 +17,10 @@
   "rock": 9,
   "atlases": 64,
   "detail": 0.3,
-  "max_z": 32,
-  "trees_on_open": true
+  "max_z": 42,
+  "trees_on_open": true,
+  "cliffs": true,
+  "rock_scale": 1.3
  },
  "fords": [
   {

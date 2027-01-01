@@ -162,6 +162,31 @@ def landscape(spec):
     return H, W, path
 
 
+def shift_vertices(mpr, H, seed=1):
+    """Сдвигает вершины в стороны, как в зонах игры (там разброс 0.1-0.16 ед., до 0.7): на стенах сильнее,
+    на ровном чуть-чуть. Нормали считаются по настоящим положениям вершин. Смещение в файле - ед./254."""
+    rs = np.random.RandomState(seed + 31)
+    gy, gx = np.gradient(H)
+    steep = np.clip((np.hypot(gx, gy) - 0.4) / 1.0, 0, 1)
+    amp = 0.09 + 0.25 * steep
+    dx = np.round(rs.uniform(-1, 1, H.shape) * amp * 254) / 254
+    dy = np.round(rs.uniform(-1, 1, H.shape) * amp * 254) / 254
+    for a in (dx, dy):                       # край карты остаётся ровным
+        a[0, :] = a[-1, :] = a[:, 0] = a[:, -1] = 0
+    h, w = H.shape
+    Y, X = np.mgrid[0:h, 0:w].astype(float)
+    P = np.pad(np.stack([X + dx, Y + dy, H], axis=2), ((1, 1), (1, 1), (0, 0)), mode='edge')
+    n = np.cross(P[1:-1, 2:] - P[1:-1, :-2], P[2:, 1:-1] - P[:-2, 1:-1])
+    n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-9)
+    for wy in range(h):
+        for wx in range(w):
+            pn = terrain_edit.pack_normal(*n[wy, wx])
+            for sec, row, col in terrain_edit._copies(mpr, wx, wy):
+                v = sec.land_vertices[row][col]
+                v.x_offset, v.y_offset = int(round(dx[wy, wx] * 254)), int(round(dy[wy, wx] * 254))
+                v.packed_normal = pn
+
+
 def build_mpr(spec, mpr, land=None, grid=None):
     """Записывает рельеф, плитки и воду в заготовку mpr (плоскую, нужного размера).
     land = (H, W, path) и grid = плитки [ry][tx] - если посчитаны заранее (зона по картинке)."""
@@ -170,7 +195,10 @@ def build_mpr(spec, mpr, land=None, grid=None):
     for wy in range(mpr.world_h + 1):
         for wx in range(mpr.world_w + 1):
             terrain_edit.set_z(mpr, wx, wy, H[wy, wx] * 65535.0 / mpr.max_z)
-    terrain_edit.recompute_normals(mpr, 0, 0, mpr.world_w, mpr.world_h)
+    if spec.get('picture', {}).get('cliffs'):
+        shift_vertices(mpr, H, spec.get('seed', 1))
+    else:
+        terrain_edit.recompute_normals(mpr, 0, 0, mpr.world_w, mpr.world_h)
     for ty in range(mpr.world_h // 2):
         for tx in range(mpr.world_w // 2):
             x0, y0 = tx * 2, ty * 2
@@ -363,7 +391,7 @@ def generate(spec, game, base_dir='.'):
         mpr.max_z = spec['picture'].get('max_z', 32.0)
         land = zone_picture.landscape(spec, frame)
         n_atlas = int(spec['picture'].get('atlases', zone_picture.N_ATLAS))
-        grid, types = zone_picture.textures(frame, tex, template, name, land[0], n_atlas=n_atlas,
+        grid, types = zone_picture.textures(frame, tex, template, name, land[0], n_atlas=n_atlas, cliffs=bool(spec['picture'].get('cliffs')),
                                             strength=float(spec['picture'].get('detail', 1.0)),
                                             blur=float(spec['picture'].get('blur', 0.0)))
         mpr.n_texture, mpr.n_tile = n_atlas, 64 * n_atlas

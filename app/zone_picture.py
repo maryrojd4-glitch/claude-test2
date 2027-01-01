@@ -24,6 +24,8 @@ from resfile import ResFile
 N_ATLAS = 8
 # Ячейка атласа 64x64 = зеркальная кайма 8 пикселей + видимая в игре середина 48x48 (проверено на zone1000/1001/4000)
 BORDER, CORE = 8, 48
+CLIFF_TILES = 16              # отдельные скальные плитки для крутых стен (последние номера атласа)
+CLIFF_STEP = 1.1              # перепад на клетку, с которого это уже стена
 CLASSES = {'grass': (0, (3, 4, 5, 6, 7)), 'ground': (1, (1,)), 'rock': (4, (48, 49)), 'water': (6, (0,))}
 
 
@@ -134,6 +136,7 @@ def landscape(spec, frame):
         c, r = frame.pt(m['at']), m['r'] * frame.scale
         k = _smooth(1.6 * (1 - np.hypot(X - c[0], Y - c[1]) / r))
         cap = cap * (1 - k) + m['h'] * k
+    cap = cap * p.get('rock_scale', 1.0)
     d = _distance(walk)
     rough = 0.82 + 0.3 * _noise((h, w), 7, seed + 1) + 0.12 * _noise((h, w), 3, seed + 2)
     rise = np.minimum(np.maximum(d - 0.6, 0) * 2.1, cap * rough)
@@ -146,6 +149,9 @@ def landscape(spec, frame):
     lum = np.asarray(Image.fromarray(lum.astype(np.float32)).resize((w, h)))[::-1]
     rise = rise + np.clip(lum / 25.0, -1, 1) * 1.6 * _smooth((d - 2) / 3.0)
     H = floor + rise
+    if p.get('cliffs'):                                        # рёбра и промоины на стенах, как у скал игры
+        jag = 0.9 * _noise((h, w), 4, seed + 5) + 0.6 * _noise((h, w), 2, seed + 6)
+        H = H + jag * _smooth((d - 1.2) / 2.0)
     for o in spec.get('outcrops', []):
         c, r = frame.pt(o['at']), o['r'] * frame.scale
         H += o['h'] * _smooth(1.8 * (1 - np.hypot(X - c[0], Y - c[1]) / r))
@@ -209,7 +215,7 @@ def _soften(img, H):
     return img * (1 - 0.8 * k) + soft * 0.8 * k
 
 
-def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1, blur=0.0):
+def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1, blur=0.0, cliff=None):
     """Клетки 2x2 единицы -> count образцов с учётом поворотов. -> (образцы (n,10,10,3), номер, поворот) по клеткам;
     ряд 0 = север. Игра показывает плитку повернутой по часовой на rot*90, поэтому клетка ищется как rot90(клетка, rot).
     Клетка берётся с полем в 1 пиксель (чтобы увеличенные плитки стыковались без швов), края клетки весят больше."""
@@ -230,13 +236,14 @@ def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1, blur=0.0)
     rots = np.stack([np.concatenate([np.rot90(tiles, k, axes=(1, 2)).reshape(len(tiles), -1) * sw, mean], axis=1)
                      for k in range(4)], axis=1).astype(np.float32)
     rng = np.random.RandomState(seed)
-    if count >= 4096:
+    if count >= 4000:
         steep = np.zeros((th, tw))
         if H is not None:
             gy, gx = np.gradient(np.asarray(H, float))
             g = Image.fromarray(np.hypot(gx, gy)[::-1].astype(np.float32))     # строка 0 = север
             steep = np.asarray(g.resize((tw, th), Image.BOX))
-        return _representatives(rots, sw, count, th, tw, rng, steep.reshape(-1))
+        return _representatives(rots, sw, count, th, tw, rng, steep.reshape(-1),
+                                None if cliff is None else cliff[::-1].reshape(-1))
     centers = rots[rng.choice(len(tiles), count, replace=False), 0].copy()
     norm = (rots ** 2).sum(axis=2)
     for _ in range(iterations):
@@ -262,7 +269,7 @@ def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1, blur=0.0)
     return (centers[:, :300] / sw).reshape(count, 10, 10, 3), which.reshape(th, tw), rot.reshape(th, tw)
 
 
-def _representatives(rots, sw, count, th, tw, rng, steep):
+def _representatives(rots, sw, count, th, tw, rng, steep, cliff=None):
     """Когда образцов много, средние (как в k-means) только размывают снимок. Образцами берём настоящие клетки:
     сначала все пологие (по ним ходят и их видно прямо - там земля совпадает со снимком без квадратов), а остаток
     образцов отдаём самым плохо подобранным склонам."""
@@ -283,6 +290,8 @@ def _representatives(rots, sw, count, th, tw, rng, steep):
 
     main = np.argsort(steep + rng.rand(n) * 1e-3)[:count * 4 // 5]
     _c, _w, _r, err = assign(main)
+    if cliff is not None:                       # стены получат скальные плитки - образцы на них не тратим
+        err = np.where(cliff, -1.0, err)
     taken = np.zeros(n, bool)
     taken[main] = True
     worst = [i for i in np.argsort(err)[::-1] if not taken[i]][:count - len(main)]
@@ -298,10 +307,44 @@ def _seamless(d, grain):
     return d * w + grain * d.std() * np.sqrt(1 - w * w)
 
 
-def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_ATLAS, strength=1.0, blur=0.0):
+def cliff_cells(H):
+    """Клетки 2x2 единицы (строка 0 = юг), которые являются стеной."""
+    H = np.asarray(H, float)
+    out = np.zeros((H.shape[0] // 2, H.shape[1] // 2), bool)
+    for y in range(out.shape[0]):
+        for x in range(out.shape[1]):
+            c = H[2 * y:2 * y + 3, 2 * x:2 * x + 3]
+            out[y, x] = max(np.abs(np.diff(c, axis=0)).max(), np.abs(np.diff(c, axis=1)).max()) >= CLIFF_STEP
+    return out
+
+
+def cliff_cores(colour, detail, count=CLIFF_TILES, seed=11):
+    """Скальные плитки одной яркости: крупные трещины и зерно, у краёв - общее зерно, поэтому любые две
+    стыкуются при любом повороте без видимых квадратов."""
+    rng = np.random.RandomState(seed)
+    out = []
+    for i in range(count):
+        rock = detail[i % len(detail)] * 1.3
+        bumps = _noise_tile(rng, 12) * 14 + _noise_tile(rng, 6) * 9
+        grain = rng.standard_normal((CORE, CORE, 1))
+        tex = _seamless(rock + bumps[..., None], grain * 0.8)
+        out.append(np.clip(colour + tex, 0, 255).astype(np.uint8))
+    return out
+
+
+def _noise_tile(rng, cell):
+    g = rng.uniform(-1, 1, (CORE // cell + 2, CORE // cell + 2)).astype(np.float32)
+    big = Image.fromarray(g).resize(((CORE // cell + 2) * cell,) * 2, Image.BICUBIC)
+    return np.asarray(big)[:CORE, :CORE]
+
+
+def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_ATLAS, strength=1.0, blur=0.0,
+             cliffs=False):
     """Пишет n_atlas атласов name000.. в textures.res. -> (сетка плиток [ry][tx] = (текстура, номер, поворот),
     ry = 0 - юг; типы плиток на 64*n_atlas номеров)."""
-    centers, which, rot = quantize(frame, H, count=n_atlas * 64, iterations=12, blur=blur)
+    cliff = cliff_cells(H) if cliffs and H is not None else None
+    count = n_atlas * 64 - (CLIFF_TILES if cliff is not None else 0)
+    centers, which, rot = quantize(frame, H, count=count, iterations=12, blur=blur, cliff=cliff)
     types = []
     with ResFile(textures_res) as res:
         detail = _detail(res, template)
@@ -323,6 +366,15 @@ def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_A
         tile = Image.fromarray(np.pad(core, ((BORDER, BORDER), (BORDER, BORDER), (0, 0)), mode='symmetric'))
         tex, idx = divmod(i, 64)
         atlases[tex].paste(tile, ((idx % 8) * 64, (7 - idx // 8) * 64))
+    if cliff is not None:
+        wall = np.asarray(Image.fromarray((cliff[::-1] * 255).astype(np.uint8))
+                          .resize((frame.w * 2, frame.h * 2), Image.NEAREST)) > 127
+        colour = frame.padded(2)[wall].mean(axis=0) * gain if wall.any() else np.array([90.0, 88, 80])
+        for i, core in enumerate(cliff_cores(colour, detail['rock']), count):
+            tile = Image.fromarray(np.pad(core, ((BORDER, BORDER), (BORDER, BORDER), (0, 0)), mode='symmetric'))
+            tex, idx = divmod(i, 64)
+            atlases[tex].paste(tile, ((idx % 8) * 64, (7 - idx // 8) * 64))
+            types.append(CLASSES['rock'][0])
     with ResFile(textures_res, 'a') as res:
         for t, atlas in enumerate(atlases):
             with res.open('%s%03d.mmp' % (name, t), 'w') as f:
@@ -330,6 +382,11 @@ def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_A
     th = which.shape[0]
     grid = [[(int(which[th - 1 - ry, tx]) // 64, int(which[th - 1 - ry, tx]) % 64, int(rot[th - 1 - ry, tx]))
              for tx in range(which.shape[1])] for ry in range(th)]
+    if cliff is not None:
+        pick = np.random.RandomState(13)
+        for ry, tx in zip(*np.nonzero(cliff)):
+            i = count + pick.randint(CLIFF_TILES)
+            grid[ry][tx] = (int(i) // 64, int(i) % 64, int(pick.randint(4)))
     return grid, types
 
 
