@@ -307,14 +307,22 @@ def _seamless(d, grain):
     return d * w + grain * d.std() * np.sqrt(1 - w * w)
 
 
-def cliff_cells(H):
+def cliff_cells(H, shore=None):
     """Клетки 2x2 единицы (строка 0 = юг), которые являются стеной."""
     H = np.asarray(H, float)
     out = np.zeros((H.shape[0] // 2, H.shape[1] // 2), bool)
+    slant = np.zeros_like(out)                      # пологий уступ выше берега - тоже камень
     for y in range(out.shape[0]):
         for x in range(out.shape[1]):
             c = H[2 * y:2 * y + 3, 2 * x:2 * x + 3]
-            out[y, x] = max(np.abs(np.diff(c, axis=0)).max(), np.abs(np.diff(c, axis=1)).max()) >= CLIFF_STEP
+            step = max(np.abs(np.diff(c, axis=0)).max(), np.abs(np.diff(c, axis=1)).max())
+            out[y, x] = step >= CLIFF_STEP
+            slant[y, x] = step >= 0.6 and shore is not None and c.min() > shore + 0.8
+    out |= slant
+    for _ in range(2):                              # маленькие островки внутри стены - тоже стена
+        p = np.pad(out, 1)
+        near = sum(np.roll(np.roll(p, dy, 0), dx, 1) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dy or dx)
+        out |= near[1:-1, 1:-1] >= 5
     return out
 
 
@@ -339,10 +347,10 @@ def _noise_tile(rng, cell):
 
 
 def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_ATLAS, strength=1.0, blur=0.0,
-             cliffs=False):
+             cliffs=False, shore=None):
     """Пишет n_atlas атласов name000.. в textures.res. -> (сетка плиток [ry][tx] = (текстура, номер, поворот),
     ry = 0 - юг; типы плиток на 64*n_atlas номеров)."""
-    cliff = cliff_cells(H) if cliffs and H is not None else None
+    cliff = cliff_cells(H, shore) if cliffs and H is not None else None
     count = n_atlas * 64 - (CLIFF_TILES if cliff is not None else 0)
     centers, which, rot = quantize(frame, H, count=count, iterations=12, blur=blur, cliff=cliff)
     types = []
