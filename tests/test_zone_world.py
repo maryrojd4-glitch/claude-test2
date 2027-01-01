@@ -9,8 +9,8 @@ import zone_world
 
 SEP = zone_world.SEPARATOR
 MAP = '\r\n'.join(['#zone gz4g gipat game', '#exit 1', 'gz4g_gz6g 1', '', SEP, ''])
-SPEC = {'name': 'gorge1', 'size': [12, 10], 'world': {'title': 'x', 'position': [0, 0, 0], 'exits': [
-    {'edge': 'gorge1_gz4g', 'position': [1, 1, 1], 'to': 'gz4g', 'to_exit': 7,
+SPEC = {'name': 'zone22', 'size': [12, 10], 'world': {'id': 'gz22g', 'title': 'x', 'position': [0, 0, 0], 'exits': [
+    {'edge': 'gz4g_gz22g', 'position': [1, 1, 1], 'to': 'gz4g', 'to_exit': 7,
      'deploy': [1, 2, 3, 4], 'remove': [5, 6, 7, 8]}, {'none': True}]}}
 RECTS = [([0, 0, 1, 1], [2, 2, 3, 3]), (None, [6, 6, 7, 7])]
 
@@ -22,15 +22,15 @@ def _words(text, zone):
 
 def test_west_to_far_mountains_east_nowhere():
     t = zone_world.build_map_txt(MAP, SPEC, RECTS)
-    road = _words(t, 'gorge1_gz4g')
-    assert road[road.index('#exit 1') + 1] == 'gorge1 1'
+    road = _words(t, 'gz4g_gz22g')
+    assert road[road.index('#exit 1') + 1] == 'gz22g 1'
     assert road[road.index('#exit 2') + 1] == 'gz4g 7'
-    z = _words(t, 'gorge1')
-    assert z[z.index('#exit 1') + 1] == 'gorge1_gz4g 1'
+    z = _words(t, 'gz22g')
+    assert z[z.index('#exit 1') + 1] == 'gz4g_gz22g 1'
     east = z[z.index('#exit 2'):]
     assert east[1] == 'none 0' and '#remove' not in east
     g4 = _words(t, 'gz4g')
-    assert g4[g4.index('#exit 7') + 1] == 'gorge1_gz4g 2'
+    assert g4[g4.index('#exit 7') + 1] == 'gz4g_gz22g 2'
     assert '\n' not in t.replace('\r\n', '')
 
 
@@ -48,3 +48,10 @@ def test_link_entry():
     out = globe_region.add_link(lnk, '11', 'down')
     assert struct.unpack_from('<I', out)[0] == 2
     assert out.endswith(b'11\0' + struct.pack('<I', 5) + b'down\0')
+
+
+def test_region_follows_outline():
+    square = [((0, 0, 1), (1, 0, 1), (0, 1, 1)), ((1, 0, 1), (1, 1, 1), (0, 1, 1))]
+    tris = globe_region.subdivide([(list(t), [(0, 0)] * 3) for t in square])
+    pos, _uv, faces = globe_region.cut(tris, [(0, 0), (0.5, 0), (0.5, 1), (0, 1)], 0.5)
+    assert faces and max(v[0] for v in pos) <= 0.75 and pos[0][2] == 1.5

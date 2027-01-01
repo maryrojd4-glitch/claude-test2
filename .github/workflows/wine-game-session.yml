@@ -210,7 +210,7 @@ jobs:
         run: |
           set -euxo pipefail
           pip install Pillow numpy
-          python3 tools/zone_install.py "$(dirname "$GAME_EXE")" "zones/${{ inputs.zone }}.json" $(case "${{ inputs.map }}" in 1) echo "--world --test-map";; 2) echo "--world --test-start";; 3) echo "--world --test-start --test-peaceful";; *) echo "--test-start";; esac) "--spawn=${{ inputs.spawn }}"
+          python3 tools/zone_install.py "$(dirname "$GAME_EXE")" "zones/${{ inputs.zone }}.json" $(case "${{ inputs.map }}" in 1) echo "--world --test-map";; 2) echo "--world --test-start";; 3) echo "--world --test-start --test-peaceful";; 4) echo "--world";; *) echo "--test-start";; esac) "--spawn=${{ inputs.spawn }}"
           mkdir -p artifacts/zone
           cp "$(dirname "$GAME_EXE")"/Maps/${{ inputs.zone }}* artifacts/zone/
           cp "zones/${{ inputs.zone }}.json" artifacts/zone/

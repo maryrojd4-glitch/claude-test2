@@ -1,9 +1,10 @@
 """Свой участок на 3D-острове глобальной карты (Res/figures.res).
 
-Точка зоны на карте - это кусок самого острова: часть модели ingm1 («ingm111» и т. п.), значение "figure"
-в map.txt. Участок вырезается из верхней поверхности острова (ingm1down) кругом и чуть приподнимается,
+Точка зоны на карте - это кусок самого острова: часть модели ingm1 («ingm122» и т. п.), значение "figure"
+в map.txt. Участок вырезается из верхней поверхности острова (ingm1down) по контуру и чуть приподнимается,
 поэтому рельеф и картинка (те же UV) совпадают с островом, а при наведении игра подсвечивает его целиком."""
 import os
+import re
 import struct
 
 import fig_parser
@@ -28,12 +29,42 @@ def top_triangles(fig):
     return out
 
 
-def cut_disc(tris, center, radius, lift):
-    """Треугольники, чей центр попал в круг, приподнятые на lift. -> (positions, uvs, faces)."""
+def subdivide(tris, times=2):
+    """Делит каждый треугольник на четыре - чтобы край участка шёл по контуру, а не крупными зубцами."""
+    mid = lambda a, b: tuple((x + y) / 2 for x, y in zip(a, b))
+    for _ in range(times):
+        out = []
+        for p, u in tris:
+            m = [mid(p[i], p[(i + 1) % 3]) for i in range(3)]
+            n = [mid(u[i], u[(i + 1) % 3]) for i in range(3)]
+            out += [([p[0], m[0], m[2]], [u[0], n[0], n[2]]), ([m[0], p[1], m[1]], [n[0], u[1], n[1]]),
+                    ([m[2], m[1], p[2]], [n[2], n[1], u[2]]), ([m[0], m[1], m[2]], [n[0], n[1], n[2]])]
+        tris = out
+    return tris
+
+
+def inside(point, polygon):
+    x, y = point
+    hit = False
+    for (ax, ay), (bx, by) in zip(polygon, polygon[1:] + polygon[:1]):
+        if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
+            hit = not hit
+    return hit
+
+
+def without_covered(tris, others):
+    """Убирает треугольники, лежащие на участках других зон (иначе подсветка соседей смешается)."""
+    return [(p, u) for p, u in tris
+            if not any(inside((sum(v[0] for v in p) / 3, sum(v[1] for v in p) / 3), o) for o in others)]
+
+
+def cut(tris, polygon, lift):
+    """Треугольники, чей центр внутри контура, приподнятые на lift. -> (positions, uvs, faces)."""
+    polygon = [tuple(v) for v in polygon]
     pos, uvs, faces, pmap, tmap = [], [], [], {}, {}
     for p, u in tris:
         cx, cy = sum(v[0] for v in p) / 3, sum(v[1] for v in p) / 3
-        if (cx - center[0]) ** 2 + (cy - center[1]) ** 2 > radius ** 2:
+        if not inside((cx, cy), polygon):
             continue
         face = []
         for v, t in zip(p, u):
@@ -57,7 +88,7 @@ def add_link(lnk, child, parent):
     return struct.pack('<I', count + 1) + lnk[4:] + s(child) + s(parent)
 
 
-def add_region(figures_res, center, radius, part='11', model='ingm1', lift=0.012):
+def add_region(figures_res, polygon, part, model='ingm1', lift=0.012):
     """Добавляет участок model+part в figures.res (оригинал остаётся в .bak). -> (имя, центр участка на острове)."""
     figures_res = str(figures_res)
     name = model + part
@@ -71,7 +102,12 @@ def add_region(figures_res, center, radius, part='11', model='ingm1', lift=0.012
     if name + '.fig' in low:
         raise RegionError('участок %s уже есть в figures.res' % name)
     down = fig_parser.parse(entries[low[model + 'down.fig']], 'down')
-    pos, uvs, faces = cut_disc(top_triangles(down), center, radius, lift)
+    others = []                                   # треугольники уже имеющихся участков (вид сверху)
+    for n in low:
+        if re.fullmatch(re.escape(model) + r'\d\d\.fig', n):
+            vs, _n2, _uv, tri = fig_parser.flatten_mesh(fig_parser.parse(entries[low[n]], n))
+            others += [[vs[i][:2] for i in t] for t in tri]
+    pos, uvs, faces = cut(without_covered(subdivide(top_triangles(down), 1), others), polygon, lift)
     if len(faces) < 6:
         raise RegionError('в этом месте острова слишком мало поверхности')
     like = fig_parser.parse(entries[low[model + '05.fig']], 'like')

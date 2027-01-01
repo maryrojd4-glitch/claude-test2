@@ -2,11 +2,11 @@
 
 Зоны связаны через «дороги» - блоки «#zone <имя> <остров> edge». Выход зоны ведёт на дорогу (имя и номер выхода
 дороги), выход дороги - обратно в зону. Описание берётся из раздела "world" файла zones/<name>.json:
-  "world": {"title", "description", "island", "position": [x,y,z], "figure",
+  "world": {"id", "title", "description", "island", "position": [x,y,z], "figure",
             "exits": [ {"edge": "<существующая дорога>", "edge_exit": N},
                        {"edge": "<новая дорога>", "position": [...], "to": "<зона>", "to_exit": M,
                         "remove": [..], "deploy": [..]} ]}
-  "region": {"center": [x,y], "radius": r} - участок на острове (см. globe_region), {"none": true} - выход
+  "region": {"part": "22", "polygon": [[x,y],...]} - участок на острове (см. globe_region), {"none": true} - выход
 в никуда. Выходы перечислены в том же порядке, что и spec["exits"]. Во втором виде в зону <to> добавляется выход M с этими
 прямоугольниками (в мировых координатах той зоны)."""
 import os
@@ -50,15 +50,16 @@ def _exit_numbers(text, zone):
 def build_map_txt(text, spec, rects):
     """-> новый текст map.txt. rects = [(remove, deploy)] выходов новой зоны в мировых координатах."""
     name, world = spec['name'], spec['world']
+    zid = world.get('id', name)                  # имя зоны в map.txt (gz22g); name - имена её файлов
     island = world.get('island', 'gipat')
     eol = '\r\n' if '\r\n' in text else '\n'
-    if briefing_zone.split_zone_block(text, name):
-        raise WorldError('зона «%s» уже есть в map.txt' % name)
+    if briefing_zone.split_zone_block(text, zid):
+        raise WorldError('зона «%s» уже есть в map.txt' % zid)
     if len(rects) != len(world['exits']):
         raise WorldError('число выходов в "world" и в "exits" различается')
     pos = lambda p: ' '.join('%.3f' % v for v in p)
 
-    zone = ['#zone %s %s game' % (name, island), '#res', '%s %s' % (name, name), '#maps',
+    zone = ['#zone %s %s game' % (zid, island), '#res', '%s %s' % (name, name), '#maps',
             '%d %d' % (spec['size'][0], spec['size'][1]), '%smap zone1quest' % name]
     if world.get('figure'):
         zone += ['#figure', world['figure']]
@@ -73,18 +74,18 @@ def build_map_txt(text, spec, rects):
             num = int(link['edge_exit'])
             if num in _exit_numbers(text, edge):
                 raise WorldError('у дороги %s уже есть выход %d' % (edge, num))
-            text = _append_to_block(text, edge, ['## To %s' % name, '#exit %d' % num, '%s %d' % (name, n)], eol)
+            text = _append_to_block(text, edge, ['## To %s' % zid, '#exit %d' % num, '%s %d' % (zid, n)], eol)
         else:                                    # новая дорога между нашей зоной и зоной to
             num, to, m = 1, link['to'], int(link['to_exit'])
             if briefing_zone.split_zone_block(text, edge):
                 raise WorldError('дорога %s уже есть' % edge)
             if m in _exit_numbers(text, to):
                 raise WorldError('у зоны %s уже есть выход %d' % (to, m))
-            text = _append_to_block(text, to, ['## To %s' % name, '#exit %d' % m, '%s 2' % edge,
+            text = _append_to_block(text, to, ['## To %s' % zid, '#exit %d' % m, '%s 2' % edge,
                                                '#deploy', _rect(link['deploy']), '#remove', _rect(link['remove']),
                                                '#view', '%g' % link.get('view', 0)], eol)
-            roads += [SEPARATOR, '', '## WAY %s - %s' % (name, to), '#zone %s %s edge' % (edge, island),
-                      '#position', pos(link['position']), '', '#exit 1', '%s %d' % (name, n), '',
+            roads += [SEPARATOR, '', '## WAY %s - %s' % (zid, to), '#zone %s %s edge' % (edge, island),
+                      '#position', pos(link['position']), '', '#exit 1', '%s %d' % (zid, n), '',
                       '#exit 2', '%s %d' % (to, m), '']
         zone += ['', '#exit %d' % n, '%s %d' % (edge, num), '#deploy', _rect(deploy), '#remove', _rect(remove),
                  '#view', '%g' % spec.get('view', 0)]
@@ -92,7 +93,7 @@ def build_map_txt(text, spec, rects):
     anchor = next(e.get('to') or e['edge'] for e in world['exits'] if not e.get('none'))
     end = briefing_zone.split_zone_block(text, anchor)[1]
     lines = text.splitlines(keepends=True)
-    block = [SEPARATOR, '', '## %s' % name] + zone + [''] + roads
+    block = [SEPARATOR, '', '## %s' % zid] + zone + [''] + roads
     return ''.join(lines[:end] + [l + eol for l in block] + lines[end:])
 
 
@@ -102,6 +103,7 @@ def connect(game, spec, base_dir='.'):
     name, world = spec['name'], spec.get('world')
     if not world:
         raise WorldError('в описании зоны нет раздела "world"')
+    zid = world.get('id', name)
     if not os.path.isfile(os.path.join(low['maps'], name + '.mpr')):
         raise WorldError('сначала создайте зону: нет Maps/%s.mpr' % name)
     texts = os.path.join(low['res'], 'texts.res')
@@ -113,12 +115,12 @@ def connect(game, spec, base_dir='.'):
     done = []
     if world.get('region'):                      # свой участок на острове глобальной карты
         g = world['region']
-        name_fig, _mid = globe_region.add_region(os.path.join(low['res'], 'figures.res'), g['center'], g['radius'])
+        name_fig, _mid = globe_region.add_region(os.path.join(low['res'], 'figures.res'), g['polygon'], g['part'])
         if name_fig != world.get('figure'):
             raise WorldError('"figure" должен быть %s' % name_fig)
         done.append('Res/figures.res: участок %s на глобальной карте' % name_fig)
     title = '%s\r\n%s\r\n' % (world['title'], world.get('description', ''))
-    new_object._rewrite_res(texts, texts, {'map.txt': new.encode('cp1251'), 'zone %s' % name: title.encode('cp1251')})
+    new_object._rewrite_res(texts, texts, {'map.txt': new.encode('cp1251'), 'zone %s' % zid: title.encode('cp1251')})
     if briefing_zone._text_of(texts, 'map.txt') != new:
         raise WorldError('проверка записи map.txt не прошла')
-    return done + ['Res/texts.res: map.txt (зона %s и дороги), «zone %s»' % (name, name)]
+    return done + ['Res/texts.res: map.txt (зона %s и дороги), «zone %s»' % (zid, zid)]
