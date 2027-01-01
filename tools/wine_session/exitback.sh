@@ -9,7 +9,7 @@ click 180 300; sleep 8; shot c_walk; click 298 374; sleep 6; click 300 376; slee
 sat() { import -window root png:- 2>/dev/null | convert png:- -colorspace HSL -channel G -separate -format '%[fx:int(1000*mean)]' info:; }
 to_exit() {
   local i=0 p v
-  for p in "480 280" "520 300" "500 250" "560 280" "470 230" "540 240" "600 300" "520 200" "560 220" "450 260" "600 240" "480 190" "580 180" "620 280"; do
+  for p in "450 260" "455 255" "465 250" "470 240" "450 250" "480 240" "460 230" "490 250" "470 220" "500 230" "480 200" "520 210" "450 270" "500 190"; do
     i=$((i+1)); click $p; sleep 6; shot "x_$(printf %02d $i)"; v=$(sat); echo "sat $v"
     if [ "$v" -lt 60 ]; then break; fi
   done
