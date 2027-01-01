@@ -4,7 +4,7 @@ source "$(dirname "$0")/lib.sh"
 start_x; start_game
 sleep 20; click 425 200; sleep 4; click 298 443; sleep 14; shot a_loaded; alive
 key Escape; sleep 2; shot b_clean
-click 180 300; sleep 8; shot c_walk; click 298 374; sleep 20; shot d_map; alive
+click 180 300; sleep 8; shot c_walk; click 298 374; sleep 6; click 300 376; sleep 20; shot d_map; alive
 n=0
 while read -r a x y t; do n=$((n+1))
   if [ "$a" = c ]; then click $x $y; else xdotool mousemove $x $y; sleep 0.3; xdotool mousemove_relative 2 2; fi
@@ -13,6 +13,8 @@ done <<'STEPS'
 m 325 185 1
 m 370 190 1
 m 300 175 1
+c 300 376 12
+m 325 185 2
 c 325 185 8
 c 200 560 30
 c 400 470 3
