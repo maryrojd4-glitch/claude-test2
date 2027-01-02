@@ -1166,7 +1166,7 @@
    "kinds": [
     "naflbu6",
     "naflbu8",
-    "naflbu7"
+    "naflbu8"
    ],
    "spacing": 2.0
   },
@@ -1289,7 +1289,7 @@
    "kinds": [
     "naflbu6",
     "naflbu8",
-    "naflbu7"
+    "naflbu8"
    ],
    "spacing": 2.0
   },
@@ -1315,7 +1315,7 @@
    "count": 120,
    "kinds": [
     "naflbu6",
-    "naflbu7"
+    "naflbu8"
    ],
    "spacing": 3.0
   }
