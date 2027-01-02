@@ -205,7 +205,7 @@ def build_mpr(spec, mpr, land=None, grid=None):
             cell = H[y0:y0 + 3, x0:x0 + 3]
             water = W[y0:y0 + 3, x0:x0 + 3]
             slope = max(np.abs(np.diff(cell, axis=0)).max(), np.abs(np.diff(cell, axis=1)).max())
-            wet = np.isfinite(water).any() and np.nanmin(water - cell) > -0.12
+            wet = np.isfinite(water).any() and np.nanmax(water - cell) > 0      # берег режет рельеф, а не края плиток
             shore = np.isfinite(water).any() and cell.min() < np.nanmax(water) + 0.3
             if slope > 0.7:
                 tile = rng.choice(ROCK)

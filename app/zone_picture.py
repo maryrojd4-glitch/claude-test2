@@ -24,7 +24,12 @@ from resfile import ResFile
 N_ATLAS = 8
 # Ячейка атласа 64x64 = зеркальная кайма 8 пикселей + видимая в игре середина 48x48 (проверено на zone1000/1001/4000)
 BORDER, CORE = 8, 48
+BED_COLOUR = np.array([38.0, 48, 44], np.float32)
 CLIFF_TILES = 16              # отдельные скальные плитки для крутых стен (последние номера атласа)
+BED_TILES = 8                 # плитки дна под водой
+# игра анимирует воду, перебирая плитки с этими номерами (anim_tiles зон игры: 8..15 и 16..47):
+# там должны лежать кадры воды из атласа зоны-образца, а не земля - иначе река идёт квадратами
+WATER_FRAMES = range(8, 48)
 CLIFF_STEP = 1.1              # перепад на клетку, с которого это уже стена
 CLASSES = {'grass': (0, (3, 4, 5, 6, 7)), 'ground': (1, (1,)), 'rock': (4, (48, 49)), 'water': (6, (0,))}
 
@@ -215,13 +220,20 @@ def _soften(img, H):
     return img * (1 - 0.8 * k) + soft * 0.8 * k
 
 
-def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1, blur=0.0, cliff=None, rock=None):
+def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1, blur=0.0, cliff=None, rock=None, bed=None):
     """Клетки 2x2 единицы -> count образцов с учётом поворотов. -> (образцы (n,10,10,3), номер, поворот) по клеткам;
     ряд 0 = север. Игра показывает плитку повернутой по часовой на rot*90, поэтому клетка ищется как rot90(клетка, rot).
     Клетка берётся с полем в 1 пиксель (чтобы увеличенные плитки стыковались без швов), края клетки весят больше."""
     img = frame.padded(4).astype(np.float32)                  # 8 пикселей на клетку
     if H is not None:
         img = _soften(img, H)
+    if bed is not None:                             # под водой и у кромки - один тёмный цвет дна
+        k = Image.fromarray((bed[::-1] * 255).astype(np.uint8)).resize((img.shape[1], img.shape[0]), Image.BILINEAR)
+        k = np.asarray(k.filter(ImageFilter.GaussianBlur(5)), np.float32)[..., None] / 255.0
+        img = img + (BED_COLOUR - img) * np.clip(k * 1.6, 0, 1)
+        skip = bed if cliff is None else cliff | bed
+    else:
+        skip = cliff
     if cliff is not None and rock is not None:      # у подножия стен пол плавно темнеет к цвету скалы - без «лесенки»
         k = Image.fromarray((cliff[::-1] * 255).astype(np.uint8)).resize((img.shape[1], img.shape[0]), Image.BILINEAR)
         k = np.asarray(k.filter(ImageFilter.GaussianBlur(6)), np.float32)[..., None] / 255.0
@@ -247,7 +259,7 @@ def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1, blur=0.0,
             g = Image.fromarray(np.hypot(gx, gy)[::-1].astype(np.float32))     # строка 0 = север
             steep = np.asarray(g.resize((tw, th), Image.BOX))
         return _representatives(rots, sw, count, th, tw, rng, steep.reshape(-1),
-                                None if cliff is None else cliff[::-1].reshape(-1))
+                                None if skip is None else skip[::-1].reshape(-1))
     centers = rots[rng.choice(len(tiles), count, replace=False), 0].copy()
     norm = (rots ** 2).sum(axis=2)
     for _ in range(iterations):
@@ -311,6 +323,16 @@ def _seamless(d, grain):
     return d * w + grain * d.std() * np.sqrt(1 - w * w)
 
 
+def bed_cells(H, level):
+    """Клетки целиком под водой (строка 0 = юг)."""
+    H = np.asarray(H, float)
+    out = np.zeros((H.shape[0] // 2, H.shape[1] // 2), bool)
+    for y in range(out.shape[0]):
+        for x in range(out.shape[1]):
+            out[y, x] = H[2 * y:2 * y + 3, 2 * x:2 * x + 3].max() < level - 0.05
+    return out
+
+
 def cliff_cells(H, shore=None):
     """Клетки 2x2 единицы (строка 0 = юг), которые являются стеной."""
     H = np.asarray(H, float)
@@ -344,6 +366,13 @@ def cliff_cores(colour, detail, count=CLIFF_TILES, seed=11):
     return out
 
 
+def bed_cores(count=BED_TILES, seed=17):
+    """Ровное дно одного цвета с мелким зерном - сквозь воду стыки плиток не видны."""
+    rng = np.random.RandomState(seed)
+    return [np.clip(BED_COLOUR + rng.standard_normal((CORE, CORE, 1)) * 2.0, 0, 255).astype(np.uint8)
+            for _ in range(count)]
+
+
 def _noise_tile(rng, cell):
     g = rng.uniform(-1, 1, (CORE // cell + 2, CORE // cell + 2)).astype(np.float32)
     big = Image.fromarray(g).resize(((CORE // cell + 2) * cell,) * 2, Image.BICUBIC)
@@ -355,21 +384,30 @@ def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_A
     """Пишет n_atlas атласов name000.. в textures.res. -> (сетка плиток [ry][tx] = (текстура, номер, поворот),
     ry = 0 - юг; типы плиток на 64*n_atlas номеров)."""
     cliff = cliff_cells(H, shore) if cliffs and H is not None else None
-    count = n_atlas * 64 - (CLIFF_TILES if cliff is not None else 0)
+    bed = bed_cells(H, shore) if cliffs and H is not None and shore is not None else None
+    if bed is not None:
+        cliff &= ~bed
+    free = [i for i in range(n_atlas * 64) if i not in WATER_FRAMES]
+    count = len(free) - (CLIFF_TILES if cliff is not None else 0) - (BED_TILES if bed is not None else 0)
+    stones = free[count:count + CLIFF_TILES]
+    beds = free[len(free) - BED_TILES:] if bed is not None else []
     stone = None                                     # общий цвет скальных плиток (до gain)
     if cliff is not None:
         wall = np.asarray(Image.fromarray((cliff[::-1] * 255).astype(np.uint8))
                           .resize((frame.w * 2, frame.h * 2), Image.NEAREST)) > 127
         stone = (frame.padded(2)[wall].mean(axis=0) if wall.any() else np.array([80.0, 78, 70])).astype(np.float32) * 1.1
-    centers, which, rot = quantize(frame, H, count=count, iterations=12, blur=blur, cliff=cliff, rock=stone)
-    types = []
+    centers, which, rot = quantize(frame, H, count=count, iterations=12, blur=blur, cliff=cliff, rock=stone, bed=bed)
+    types = [CLASSES['water'][0]] * (n_atlas * 64)
     with ResFile(textures_res) as res:
         detail = _detail(res, template)
+        with res.open('%s000.mmp' % template) as fh:
+            w, h, rgba = mmp_parser.parse(fh.read()).rgba_mip0()
+    frames = Image.frombytes('RGBA', (w, h), rgba).convert('RGB').crop((0, 128, 512, 448))   # ряды номеров 8..47
     atlases = [Image.new('RGB', (512, 512)) for _ in range(n_atlas)]
     rng = np.random.RandomState(7)
     for i, c in enumerate(centers):
         cls = _classify(c[1:9, 1:9])
-        types.append(CLASSES[cls][0])
+        types[free[i]] = CLASSES[cls][0]
         big = Image.fromarray(np.clip(c * gain, 0, 255).astype(np.uint8)).resize((CORE * 10 // 8, CORE * 10 // 8),
                                                                                   Image.BICUBIC)
         big = np.asarray(big.crop((CORE // 8, CORE // 8, CORE // 8 + CORE, CORE // 8 + CORE)), float)
@@ -381,27 +419,39 @@ def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_A
         grain = rng.standard_normal((CORE, CORE, 1))
         core = np.clip(big + _seamless(d, grain) * amount, 0, 255).astype(np.uint8)
         tile = Image.fromarray(np.pad(core, ((BORDER, BORDER), (BORDER, BORDER), (0, 0)), mode='symmetric'))
-        tex, idx = divmod(i, 64)
+        tex, idx = divmod(free[i], 64)
         atlases[tex].paste(tile, ((idx % 8) * 64, (7 - idx // 8) * 64))
+    atlases[0].paste(frames, (0, 128))
     if cliff is not None:
-        colour = stone * gain
-        for i, core in enumerate(cliff_cores(colour, detail['rock']), count):
+        for slot, core in zip(stones, cliff_cores(stone * gain, detail['rock'])):
             tile = Image.fromarray(np.pad(core, ((BORDER, BORDER), (BORDER, BORDER), (0, 0)), mode='symmetric'))
-            tex, idx = divmod(i, 64)
+            tex, idx = divmod(slot, 64)
             atlases[tex].paste(tile, ((idx % 8) * 64, (7 - idx // 8) * 64))
-            types.append(CLASSES['rock'][0])
+            types[slot] = CLASSES['rock'][0]
+    for slot, core in zip(beds, bed_cores()):
+        tile = Image.fromarray(np.pad(core, ((BORDER, BORDER), (BORDER, BORDER), (0, 0)), mode='symmetric'))
+        tex, idx = divmod(slot, 64)
+        atlases[tex].paste(tile, ((idx % 8) * 64, (7 - idx // 8) * 64))
+        types[slot] = CLASSES['ground'][0]
     with ResFile(textures_res, 'a') as res:
         for t, atlas in enumerate(atlases):
             with res.open('%s%03d.mmp' % (name, t), 'w') as f:
                 f.write(mmp_writer.write_mmp(atlas, 'dxt1'))
     th = which.shape[0]
-    grid = [[(int(which[th - 1 - ry, tx]) // 64, int(which[th - 1 - ry, tx]) % 64, int(rot[th - 1 - ry, tx]))
-             for tx in range(which.shape[1])] for ry in range(th)]
-    if cliff is not None:
-        pick = np.random.RandomState(13)
-        for ry, tx in zip(*np.nonzero(cliff)):
-            i = count + pick.randint(CLIFF_TILES)
-            grid[ry][tx] = (int(i) // 64, int(i) % 64, int(pick.randint(4)))
+    grid = []
+    for ry in range(th):
+        row = []
+        for tx in range(which.shape[1]):
+            slot = free[int(which[th - 1 - ry, tx])]
+            row.append((slot // 64, slot % 64, int(rot[th - 1 - ry, tx])))
+        grid.append(row)
+    pick = np.random.RandomState(13)
+    for mask, slots in ((cliff, stones), (bed, beds)):
+        if mask is None:
+            continue
+        for ry, tx in zip(*np.nonzero(mask)):
+            slot = slots[pick.randint(len(slots))]
+            grid[ry][tx] = (slot // 64, slot % 64, int(pick.randint(4)))
     return grid, types
 
 
