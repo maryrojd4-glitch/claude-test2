@@ -25,6 +25,7 @@ N_ATLAS = 8
 # Ячейка атласа 64x64 = зеркальная кайма 8 пикселей + видимая в игре середина 48x48 (проверено на zone1000/1001/4000)
 BORDER, CORE = 8, 48
 BED_COLOUR = np.array([38.0, 48, 44], np.float32)
+DIRT_COLOUR = np.array([70.0, 57, 39], np.float32)
 CLIFF_TILES = 16              # отдельные скальные плитки для крутых стен (последние номера атласа)
 BED_TILES = 8                 # плитки дна под водой
 # игра анимирует воду, перебирая плитки с этими номерами (anim_tiles зон игры: 8..15 и 16..47):
@@ -220,13 +221,31 @@ def _soften(img, H):
     return img * (1 - 0.8 * k) + soft * 0.8 * k
 
 
-def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1, blur=0.0, cliff=None, rock=None, bed=None):
+def path_mask(spec, frame):
+    """Только тропы (строка 0 = юг): их на земле оставляем чёткими, остальное сглаживаем."""
+    return _world_masks(dict(spec, open=[]), frame)[0]
+
+
+def _smooth_ground(img, paths, sigma):
+    """Кроны и пятна снимка на земле не нужны (там стоят настоящие деревья), а плитками их не повторить -
+    получаются квадраты. Всё, кроме троп, берём сильно сглаженным."""
+    pic = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))
+    soft = np.asarray(pic.filter(ImageFilter.GaussianBlur(sigma)), np.float32)
+    k = Image.fromarray((paths[::-1] * 255).astype(np.uint8)).resize(pic.size, Image.BILINEAR)
+    k = np.asarray(k.filter(ImageFilter.GaussianBlur(9)), np.float32)[..., None] / 255.0
+    k = np.clip((k - 0.5) * 2.4, 0, 1) * 0.8                  # тропа - ровная земляная полоса по середине коридора
+    return soft + (DIRT_COLOUR - soft) * k
+
+
+def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1, blur=0.0, cliff=None, rock=None, bed=None, paths=None, soft=0.0):
     """Клетки 2x2 единицы -> count образцов с учётом поворотов. -> (образцы (n,10,10,3), номер, поворот) по клеткам;
     ряд 0 = север. Игра показывает плитку повернутой по часовой на rot*90, поэтому клетка ищется как rot90(клетка, rot).
     Клетка берётся с полем в 1 пиксель (чтобы увеличенные плитки стыковались без швов), края клетки весят больше."""
     img = frame.padded(4).astype(np.float32)                  # 8 пикселей на клетку
     if H is not None:
         img = _soften(img, H)
+    if paths is not None and soft:
+        img = _smooth_ground(img, paths, soft)
     if bed is not None:                             # под водой и у кромки - один тёмный цвет дна
         k = Image.fromarray((bed[::-1] * 255).astype(np.uint8)).resize((img.shape[1], img.shape[0]), Image.BILINEAR)
         k = np.asarray(k.filter(ImageFilter.GaussianBlur(5)), np.float32)[..., None] / 255.0
@@ -238,6 +257,9 @@ def quantize(frame, H=None, count=N_ATLAS * 64, iterations=18, seed=1, blur=0.0,
         k = Image.fromarray((cliff[::-1] * 255).astype(np.uint8)).resize((img.shape[1], img.shape[0]), Image.BILINEAR)
         k = np.asarray(k.filter(ImageFilter.GaussianBlur(6)), np.float32)[..., None] / 255.0
         img = img + (rock - img) * np.clip(k * 1.7, 0, 0.9)
+    if paths is not None and soft:                  # переходы у воды и стен тоже без резких пятен
+        img = np.asarray(Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))
+                         .filter(ImageFilter.GaussianBlur(3)), np.float32)
     if blur:                        # мелкий шум снимка не даёт повторно использовать плитки: сглаживаем
         img = np.asarray(Image.fromarray(img.astype(np.uint8)).filter(ImageFilter.GaussianBlur(blur)), np.float32)
     th, tw = img.shape[0] // 8, img.shape[1] // 8
@@ -380,7 +402,7 @@ def _noise_tile(rng, cell):
 
 
 def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_ATLAS, strength=1.0, blur=0.0,
-             cliffs=False, shore=None):
+             cliffs=False, shore=None, paths=None, soft=0.0):
     """Пишет n_atlas атласов name000.. в textures.res. -> (сетка плиток [ry][tx] = (текстура, номер, поворот),
     ry = 0 - юг; типы плиток на 64*n_atlas номеров)."""
     cliff = cliff_cells(H, shore) if cliffs and H is not None else None
@@ -396,7 +418,8 @@ def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_A
         wall = np.asarray(Image.fromarray((cliff[::-1] * 255).astype(np.uint8))
                           .resize((frame.w * 2, frame.h * 2), Image.NEAREST)) > 127
         stone = (frame.padded(2)[wall].mean(axis=0) if wall.any() else np.array([80.0, 78, 70])).astype(np.float32) * 1.1
-    centers, which, rot = quantize(frame, H, count=count, iterations=12, blur=blur, cliff=cliff, rock=stone, bed=bed)
+    centers, which, rot = quantize(frame, H, count=count, iterations=12, blur=blur, cliff=cliff, rock=stone, bed=bed,
+                                paths=paths, soft=soft)
     types = [CLASSES['water'][0]] * (n_atlas * 64)
     with ResFile(textures_res) as res:
         detail = _detail(res, template)
@@ -407,6 +430,8 @@ def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_A
     rng = np.random.RandomState(7)
     for i, c in enumerate(centers):
         cls = _classify(c[1:9, 1:9])
+        if soft and cls != 'water':                  # одна фактура на всю землю, иначе соседи различаются
+            cls = 'grass'
         types[free[i]] = CLASSES[cls][0]
         big = Image.fromarray(np.clip(c * gain, 0, 255).astype(np.uint8)).resize((CORE * 10 // 8, CORE * 10 // 8),
                                                                                   Image.BICUBIC)
@@ -415,7 +440,7 @@ def textures(frame, textures_res, template, name, H=None, gain=1.12, n_atlas=N_A
                         'rock': ('rock', 0.9)}[cls]
         d = detail[look][rng.randint(len(detail[look]))]
         # на тёмных плитках фактура слабее, иначе они превращаются в рябь
-        amount *= np.clip(big.mean() / 110.0, 0.45, 1.0) * strength
+        amount *= np.clip(big.mean() / 110.0, 0.45, 1.0) * strength * (1.4 if soft else 1.0)
         grain = rng.standard_normal((CORE, CORE, 1))
         core = np.clip(big + _seamless(d, grain) * amount, 0, 255).astype(np.uint8)
         tile = Image.fromarray(np.pad(core, ((BORDER, BORDER), (BORDER, BORDER), (0, 0)), mode='symmetric'))

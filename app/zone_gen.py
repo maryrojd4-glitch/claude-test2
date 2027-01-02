@@ -322,7 +322,7 @@ def donor_looks(maps_dir, models):
     """{модель: [(parent, prim, sec, complection)]} - как эти модели выглядят на летних картах Гипата (zone1..zone11).
     Нужно, потому что одна модель бывает и летней, и зимней (nafltr59: FirTree00 - ёлка, WinterFirTree00 - заснеженная)."""
     seen = {}
-    for n in range(1, 12):
+    for n in range(1, 11):                                  # только карты Гипата: 11+ - Ингос и Суслангер
         path = os.path.join(maps_dir, 'zone%d.mob' % n)
         if not os.path.isfile(path):
             continue
@@ -393,6 +393,8 @@ def generate(spec, game, base_dir='.'):
         n_atlas = int(spec['picture'].get('atlases', zone_picture.N_ATLAS))
         grid, types = zone_picture.textures(frame, tex, template, name, land[0], n_atlas=n_atlas, cliffs=bool(spec['picture'].get('cliffs')),
                                             shore=spec['picture'].get('water_level', 6.0),
+                                            paths=zone_picture.path_mask(spec, frame),
+                                            soft=spec['picture'].get('smooth_ground', 0.0),
                                             strength=float(spec['picture'].get('detail', 1.0)),
                                             blur=float(spec['picture'].get('blur', 0.0)))
         mpr.n_texture, mpr.n_tile = n_atlas, 64 * n_atlas

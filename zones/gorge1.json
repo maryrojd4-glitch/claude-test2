@@ -23,7 +23,8 @@
    "h": 5
   },
   "cliffs": true,
-  "rock_scale": 1.3
+  "rock_scale": 1.3,
+  "smooth_ground": 10
  },
  "open": [
   [
